@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Project Chaldea
+Comment=Play FGO Arcade with your own game folder
+Exec=sh -c 'p=$1; case $p in file://*) p=$(printf "%s" "${p#file://}" | sed "s/%%20/ /g");; esac; exec sh "${p%/*}/bin/start-launcher.sh"' sh %k
+Icon=fgo-arcade
+Terminal=false
+Categories=Game;
+StartupWMClass=fgo-arcade-launcher

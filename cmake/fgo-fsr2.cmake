@@ -1,0 +1,30 @@
+# AMD FidelityFX FSR 2.2.1 (official release GPUOpen-Effects/FidelityFX-FSR2 v2.2.1, MIT; never committed) compiled into the
+# renderer from FGO_FSR2_ROOT, laid out as:
+#   <root>/FidelityFX-FSR2-2.2.1/src/ffx-fsr2-api   the release's API sources (ffx_fsr2.cpp, vk/ffx_fsr2_vk.cpp, ...)
+#   <root>/generated/vk                         the Vulkan shader permutation headers made by the release's own compiler
+#                                               (scripts/render/fsr2_build_shaders.sh; SPIR-V only, any host)
+# Without them the renderer builds without the backend (vk_upscale_fsr2.cpp reports it unavailable).
+# fgo_add_fsr2(<renderer target> <Vulkan headers>) links it and defines FGO_HAS_FSR2 for vk_upscale_fsr2.cpp.
+function(fgo_add_fsr2 target vulkan_headers)
+  set(FGO_FSR2_ROOT "${CMAKE_SOURCE_DIR}/build/deps/fidelityfx-fsr2" CACHE PATH "AMD FidelityFX FSR 2.2.1 release and generated shaders")
+  set(api "${FGO_FSR2_ROOT}/FidelityFX-FSR2-2.2.1/src/ffx-fsr2-api")
+  set(gen "${FGO_FSR2_ROOT}/generated/vk")
+  if(NOT EXISTS "${api}/ffx_fsr2.h" OR NOT EXISTS "${gen}/ffx_fsr2_accumulate_pass_permutations.h")
+    message(STATUS "FSR 2: not found in ${FGO_FSR2_ROOT}; the renderer is built without it")
+    return()
+  endif()
+  add_library(fgo_fsr2 STATIC "${api}/ffx_fsr2.cpp" "${api}/ffx_assert.cpp" "${api}/vk/ffx_fsr2_vk.cpp" "${api}/vk/shaders/ffx_fsr2_shaders_vk.cpp")
+  set_target_properties(fgo_fsr2 PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+  target_include_directories(fgo_fsr2 PRIVATE "${api}" "${api}/vk" "${gen}" "${CMAKE_SOURCE_DIR}/src/render/vulkan" "${vulkan_headers}")
+  target_compile_definitions(fgo_fsr2 PRIVATE FFX_GCC=1 _CRT_SECURE_NO_WARNINGS _UNICODE UNICODE)
+  set(compat "${CMAKE_SOURCE_DIR}/src/render/vulkan/fsr2_compat.h")
+  if(MSVC)
+    target_compile_options(fgo_fsr2 PRIVATE /EHsc "/FI${compat}" -Wno-everything)
+  else()
+    target_compile_options(fgo_fsr2 PRIVATE -include "${compat}" -w -fno-strict-aliasing)
+  endif()
+  set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/render/vulkan/vk_upscale_fsr2.cpp" APPEND PROPERTY COMPILE_DEFINITIONS FGO_HAS_FSR2 FFX_GCC=1)
+  set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/render/vulkan/vk_upscale_fsr2.cpp" APPEND PROPERTY INCLUDE_DIRECTORIES "${api}")
+  target_link_libraries(${target} PRIVATE fgo_fsr2)
+  message(STATUS "FSR 2: AMD FidelityFX FSR 2.2.1 from ${FGO_FSR2_ROOT}")
+endfunction()

@@ -1,0 +1,16 @@
+/* The C window under other names, for tests/window_compare.c. Its class too: a class has one procedure. */
+#define FGO_WINDOW_CLASS "FGOOwnedRenderer001Reference"
+#define fgo_window_create c_fgo_window_create
+#define fgo_window_set_pointer_sink c_fgo_window_set_pointer_sink
+#define fgo_window_set_input_sink c_fgo_window_set_input_sink
+#define fgo_window_activate c_fgo_window_activate
+#define fgo_window_place_interactive c_fgo_window_place_interactive
+#define fgo_window_fill_monitor c_fgo_window_fill_monitor
+#define fgo_window_place_scaled c_fgo_window_place_scaled
+#define fgo_window_place_framed c_fgo_window_place_framed
+#define fgo_window_set_content c_fgo_window_set_content
+#define fgo_window_monitor c_fgo_window_monitor
+#define fgo_window_post_key c_fgo_window_post_key
+#define fgo_window_key_code c_fgo_window_key_code
+#define fgo_window_destroy c_fgo_window_destroy
+#define fgo_window_pump c_fgo_window_pump

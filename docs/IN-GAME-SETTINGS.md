@@ -1,0 +1,49 @@
+# In-game settings, FPS counter and virtual touch pointer
+
+Works on Windows and Linux / Steam Deck with the Vulkan renderer (the launcher's default). Your controller mapping is
+unchanged.
+
+## Opening the menu
+
+* **F1** on the keyboard, or **Start** (Menu ☰ / Options) on a gamepad. **F2** cycles the FPS counter
+  (off → compact → advanced) without opening the menu.
+* In the menu: **D-pad / left stick** or **arrow keys** move and change, **A / Enter** change or press a button,
+  **LB / RB** or **Tab** switch pages, **Y** Apply (save), **X** this page's defaults, **B / Escape / Start / F1** close.
+  Mouse and touch: click a page, a row (left third of a value steps back) or a button; outside the panel closes it.
+* Closing without Apply discards the changes (live previews go back). The game keeps running while the menu is open
+  and receives no input from you.
+
+## Pages
+
+| Page | Settings | When it takes effect |
+| --- | --- | --- |
+| Graphics | Preset; **3D render scale** (Original = the game's own dynamic 3D resolution; above 60 FPS its controller does not fit, and Dynamic Quality is used: at most 25 % smaller, only while the graphics card cannot keep the rate. Native = full size) | at once |
+| | Output resolution, frame-rate target (above 60 is experimental), TAA, shadows, bloom, depth of field, motion blur | next start (marked *restart*) |
+| Display | FPS counter (off / compact / advanced), its corner, advanced telemetry on/off, menu size, safe area | at once |
+| | Window (original placement / window / full screen) | at once |
+| Controls | your current bindings (read only); virtual touch pointer options; "Start opens this menu" | at once |
+| General | volume | at once |
+| | language, sound on/off | next start |
+
+Settings are saved in the launcher's own settings files, so the launcher shows the same values next time. If a start
+with new *restart* settings fails before the game settles, the next start puts the previous values back and tells you.
+
+## FPS counter
+
+* **Compact**: presented frames per second and frame time.
+* **Advanced**: graphics API and GPU; presented FPS with the frame-rate target; rendered frames and game simulation
+  steps per second (the game's speed is 60 steps per second); frame-time average and p50/p95/p99; game-thread CPU time
+  and GPU frame time; the output resolution and window; **the real 3D resolution** (the game often draws its 3D scene
+  below the output resolution — e.g. 853×480 inside 1280×720 on the Steam Deck); the 3D scale; TAA; the game mode.
+* "Advanced telemetry: Off" turns all extra measurement off; the compact counter costs no measurable FPS.
+
+## Virtual touch pointer (controller)
+
+The arcade game is made for a touch screen. Without one:
+
+* **Hold LT (L2)** — a pointer appears; move it with the **right stick**, **A** touches (hold = keep touching, move while
+  holding = drag). While LT is held, A does not dash (RB still does); everything else works normally.
+* **Back / View / Share** — pointer mode for menus: both sticks and the d-pad move it, **A** touches, **B** or **Back**
+  leaves. The game ignores the controller while this mode is on.
+* Speed and dead zone are on the Controls page. A button that a custom bindings file uses for a game action is never
+  taken by the pointer or the menu.

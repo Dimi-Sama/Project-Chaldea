@@ -1,0 +1,49 @@
+# Builds
+build/
+builds/
+out/
+.cache/
+
+# Reverse output
+*.dmp
+*.dump
+*.log
+*.trace
+
+# Binaries
+*.exe
+*.dll
+*.sys
+*.pdb
+*.bin
+
+# Original game files
+game/
+games/
+original/
+assets-original/
+
+# Ghidra
+*.gpr
+*.rep/
+*.lock
+!Cargo.lock
+*.db
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Where things are on one PC
+scripts/qa/local.cmd
+scripts/qa/local.sh
+scripts/git/private.txt

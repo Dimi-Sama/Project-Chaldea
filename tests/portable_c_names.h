@@ -1,0 +1,14 @@
+/* The C bridge under other names, next to the Rust one (portable_compare.c). */
+#define fgo_portable_mode_read c_fgo_portable_mode_read
+#define fgo_portable_mode_tail_due c_fgo_portable_mode_tail_due
+#define fgo_portable_options_validate c_fgo_portable_options_validate
+#define fgo_portable_tail_due c_fgo_portable_tail_due
+#define fgo_portable_run_tail c_fgo_portable_run_tail
+#define fgo_capability_record_validate c_fgo_capability_record_validate
+#define fgo_title_capability_record c_fgo_title_capability_record
+#define fgo_portable_capability_record c_fgo_portable_capability_record
+#define fgo_portable_input_init c_fgo_portable_input_init
+#define fgo_portable_input_pointer_sink c_fgo_portable_input_pointer_sink
+#define fgo_portable_input_frame c_fgo_portable_input_frame
+#define fgo_portable_input_raw c_fgo_portable_input_raw
+#define fgo_portable_input_gameplay c_fgo_portable_input_gameplay

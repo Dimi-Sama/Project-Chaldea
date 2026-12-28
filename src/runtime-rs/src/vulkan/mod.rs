@@ -1,0 +1,31 @@
+//! The Vulkan renderer (`src/render/vulkan`), piece by piece. C++ and Rust share the function table (`funcs`); the pieces
+//! here reach the rest of the device through `gpu`.
+mod ahead;
+mod answers;
+mod buffers;
+pub(crate) mod descriptors;
+mod diagnostics;
+mod device;
+mod draws;
+pub mod ffi;
+mod frame;
+pub mod funcs;
+pub mod gpu;
+mod images;
+mod instance;
+mod objects;
+mod memory;
+mod overlay;
+mod passes;
+mod picture;
+mod programs;
+pub mod recorder;
+mod ring;
+mod scaler;
+mod state;
+mod stream;
+mod submit;
+mod swapchain;
+mod temporal;
+mod upscale;
+mod watch;

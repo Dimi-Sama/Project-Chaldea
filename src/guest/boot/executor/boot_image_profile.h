@@ -1,0 +1,14 @@
+/* game 11.51: names and addresses only, written by scripts/recomp/game_tables.py */
+#define VFT_STD_LENGTH_ERROR 0x12efe40u
+#define TI_STD_LENGTH_ERROR 0x19753c0u
+#define VFT_STD_OUT_OF_RANGE 0x12e9810u
+#define TI_STD_OUT_OF_RANGE 0x1975140u
+#define VFT_STD_BAD_ALLOC 0x13e2bc8u
+#define TI_STD_BAD_ALLOC 0x19756a0u
+#define VFT_STD_INVALID_ARGUMENT 0x12efe28u
+#define TI_STD_INVALID_ARGUMENT 0x1975358u
+#define VFT_STD_EXCEPTION 0x12c75d8u
+#define TLS_RAW_BEGIN 0x142034000ULL
+#define TLS_RAW_END 0x14203400cULL
+#define TLS_INDEX_VA 0x141f253a0ULL
+#define TLS_ZERO_FILL 0u

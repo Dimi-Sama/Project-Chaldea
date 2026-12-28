@@ -1,0 +1,24 @@
+/* The C versions of guest_eh.c and guest_nlj.c under other names (tests/eh_compare.cpp). */
+#define geh_init c_geh_init
+#define geh_thread_bytes c_geh_thread_bytes
+#define geh_thread_init c_geh_thread_init
+#define geh_reset c_geh_reset
+#define geh_get_stats c_geh_get_stats
+#define geh_set_root_catch c_geh_set_root_catch
+#define geh_escaped c_geh_escaped
+#define geh_exception_type c_geh_exception_type
+#define geh_escaped_destroy c_geh_escaped_destroy
+#define geh_callback c_geh_callback
+#define geh_callback_n c_geh_callback_n
+#define geh_throw c_geh_throw
+#define geh_walk c_geh_walk
+#define gnlj_init c_gnlj_init
+#define gnlj_thread_bytes c_gnlj_thread_bytes
+#define gnlj_thread_init c_gnlj_thread_init
+#define gnlj_get_stats c_gnlj_get_stats
+#define gnlj_status_text c_gnlj_status_text
+#define gnlj_setjmp c_gnlj_setjmp
+#define gnlj_longjmp c_gnlj_longjmp
+#define gmsvcp_init c_gmsvcp_init
+#define gmsvcp_lookup c_gmsvcp_lookup
+#define gmsvcp_calls c_gmsvcp_calls

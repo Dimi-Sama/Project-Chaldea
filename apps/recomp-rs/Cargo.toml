@@ -1,0 +1,22 @@
+[package]
+name = "fgo-recomp"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+name = "fgo_recomp"
+
+[[bin]]
+name = "fgo-recomp"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = "1"
+libsla = "1.2.0"
+regex = "1"
+ring = "0.17"
+
+[profile.release]
+lto = "thin"

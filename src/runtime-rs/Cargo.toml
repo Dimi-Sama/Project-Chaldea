@@ -1,0 +1,28 @@
+[package]
+name = "fgo-runtime-rs"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+description = "The owned runtime, module by module in Rust. Same C headers, same behaviour (README.md)."
+
+[lib]
+name = "fgo_runtime_rs"
+crate-type = ["staticlib", "rlib"]
+
+# Both are for the game program (cmake/fgo-rust.cmake); the launcher links neither the engine's C parts nor SDL.
+[features]
+engine = ["dep:ash"] # the runtime over the renderer's core (src/core), and the Vulkan renderer
+sdl3 = []   # gamepads, sound and the desktop's size through SDL3
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[dependencies]
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] } # the game's tables (card_master.rs)
+ash = { version = "0.38", default-features = false, optional = true }

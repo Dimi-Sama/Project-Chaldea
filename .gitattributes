@@ -1,0 +1,8 @@
+# Pinned owned BOOT helpers are compared byte-for-byte with their source pin.
+# Preserve LF on Windows checkouts as well as in repository blobs.
+src/guest/boot/executor/*.h text eol=lf
+src/guest/boot/executor/*.c text eol=lf
+src/guest/boot/executor/whole_boot.cpp text eol=lf
+
+# Shell scripts are run by sh on Windows checkouts too.
+*.sh text eol=lf

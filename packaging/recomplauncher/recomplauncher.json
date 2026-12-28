@@ -1,0 +1,294 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Project Chaldea",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your FGO Arcade 11.51 folder, or a zip, rar or 7z of it",
+      "help": "The folder that contains App, with ago.exe inside. A folder is best: an archive is unpacked whole and needs the space twice. Keep it there, the game is played from it.",
+      "role": "game",
+      "formats": [
+        {
+          "type": "folder"
+        },
+        {
+          "type": "file",
+          "extensions": [
+            "zip",
+            "rar",
+            "7z"
+          ]
+        }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": [
+      "bin/fgo-launcher-rs.exe"
+    ],
+    "args": [
+      "--prepare",
+      "--game={input:game}"
+    ],
+    "label": "Building the game from your copy",
+    "done": [
+      "{data}/game-code/ready"
+    ]
+  },
+  "start": {
+    "program": [
+      "bin/fgo-launcher-rs.exe"
+    ],
+    "args": [
+      "--play"
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": "{data}/config/launcher-qt.ini"
+    },
+    {
+      "id": "launcher",
+      "format": "ini",
+      "file": "{data}/config/launcher.cfg"
+    }
+  ],
+  "settings": [
+    {
+      "id": "language",
+      "label": "Language",
+      "help": "English needs the fan translation pack, which the game's own launcher installs.",
+      "in": "launcher",
+      "choices": [
+        {
+          "label": "Japanese",
+          "set": {
+            "language": "ja"
+          }
+        },
+        {
+          "label": "English",
+          "set": {
+            "language": "en"
+          }
+        }
+      ],
+      "defaults": {
+        "language": "ja"
+      }
+    },
+    {
+      "id": "fps",
+      "label": "Frame Rate",
+      "help": "The game's speed never changes, only the picture is smoother.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "60 FPS",
+          "set": {
+            "graphics/targetFps": "60"
+          }
+        },
+        {
+          "label": "90 FPS",
+          "set": {
+            "graphics/targetFps": "90"
+          }
+        },
+        {
+          "label": "120 FPS",
+          "set": {
+            "graphics/targetFps": "120"
+          }
+        },
+        {
+          "label": "144 FPS",
+          "set": {
+            "graphics/targetFps": "144"
+          }
+        },
+        {
+          "label": "180 FPS",
+          "set": {
+            "graphics/targetFps": "180"
+          }
+        }
+      ],
+      "defaults": {
+        "graphics/targetFps": "60"
+      }
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "graphics/vsync": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "graphics/vsync": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "graphics/vsync": "false"
+      }
+    },
+    {
+      "id": "display",
+      "label": "Window",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "ingame/displayMode": "auto"
+          }
+        },
+        {
+          "label": "Windowed",
+          "set": {
+            "ingame/displayMode": "windowed"
+          }
+        },
+        {
+          "label": "Full screen",
+          "set": {
+            "ingame/displayMode": "fullscreen"
+          }
+        }
+      ],
+      "defaults": {
+        "ingame/displayMode": "auto"
+      }
+    },
+    {
+      "id": "shadows",
+      "label": "Shadows",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Game's own",
+          "set": {
+            "graphics/shadowResolution": "default"
+          }
+        },
+        {
+          "label": "1024",
+          "set": {
+            "graphics/shadowResolution": "1024"
+          }
+        },
+        {
+          "label": "2048",
+          "set": {
+            "graphics/shadowResolution": "2048"
+          }
+        },
+        {
+          "label": "4096",
+          "set": {
+            "graphics/shadowResolution": "4096"
+          }
+        }
+      ],
+      "defaults": {
+        "graphics/shadowResolution": "default"
+      }
+    },
+    {
+      "id": "bloom",
+      "label": "Bloom",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "graphics/bloom": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "graphics/bloom": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "graphics/bloom": "true"
+      }
+    },
+    {
+      "id": "dof",
+      "label": "Depth of Field",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "graphics/depthOfField": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "graphics/depthOfField": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "graphics/depthOfField": "true"
+      }
+    },
+    {
+      "id": "blur",
+      "label": "Motion Blur",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "graphics/motionBlur": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "graphics/motionBlur": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "graphics/motionBlur": "true"
+      }
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "group": "Sound",
+      "slider": {
+        "key": "audio/volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": {
+        "audio/volume": "100"
+      }
+    }
+  ],
+  "saves": [
+    "{data}/profiles",
+    "{data}/config"
+  ]
+}

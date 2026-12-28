@@ -1,0 +1,13 @@
+/* The C version of the program's image under other names (program_compare.c). */
+#define fgo_guest_host_function_index c_guest_host_function_index
+#define fgo_guest_host_symbol_index c_guest_host_symbol_index
+#define fgo_guest_host_import_index c_guest_host_import_index
+#define fgo_guest_host_lifecycle_claim c_guest_host_lifecycle_claim
+#define fgo_guest_host_lifecycle_creation_failed c_guest_host_lifecycle_creation_failed
+#define fgo_guest_host_output_path c_guest_host_output_path
+#define fgo_guest_host_hold c_guest_host_hold
+#define fgo_guest_host_unmap c_guest_host_unmap
+#define fgo_guest_host_map c_guest_host_map
+#define fgo_guest_host_stack_allocate c_guest_host_stack_allocate
+#define fgo_guest_host_stack_release c_guest_host_stack_release
+#define fgo_guest_host_protection c_guest_host_protection
