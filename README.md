@@ -1,10 +1,39 @@
 # Project Chaldea
 
 Fate/Grand Order Arcade as a native program for Windows and Linux. The game's code is recompiled, not emulated: the launcher
-translates your own `ago.exe` to C on your PC, compiles it, and runs it on a runtime written in Rust.
+translates your own `ago.exe` to C on your PC, compiles it, and runs it on a runtime written mostly in Rust.
 
-**There is no game here.** Neither this repository nor the program it builds contains game code, images, sound or saves. You need
-your own copy of version **11.51**.
+> [!NOTE]
+> **The project is paused for now.** I am busy making [Liftoff, the Orbitals PC recomp](https://github.com/Dimi-Sama/OrbitalsPCRecomp),
+> stable. Work on Project Chaldea will go on after that.
+
+![A battle in Orleans](docs/images/battle.jpg)
+
+**There is no game here.** Neither this repository nor the program it builds contains the game's code, files, sound or saves; the
+only pictures of it are the screenshots on this page. You need your own copy of version **11.51**.
+
+## The story
+
+This was my first recompilation project. It started in C and C++, and has since been rewritten in Rust: the launcher, the
+recompiler and most of the runtime. Some C and C++ is left, mainly the part that starts the game's code.
+
+## Screenshots
+
+| The launcher | Its settings |
+| --- | --- |
+| ![The launcher](docs/images/launcher.jpg) | ![The launcher's settings](docs/images/launcher-settings.jpg) |
+
+| The menu in the game | The team |
+| --- | --- |
+| ![The menu in the game](docs/images/menu.jpg) | ![Choosing the team](docs/images/team.jpg) |
+
+| The map of Orleans | A Noble Phantasm |
+| --- | --- |
+| ![The map of Orleans](docs/images/map.jpg) | ![A Noble Phantasm](docs/images/noble-phantasm.jpg) |
+
+![The end of a battle](docs/images/clear.jpg)
+
+The game is shown with the English translation by scooby.
 
 ## Playing
 
@@ -48,4 +77,5 @@ See [docs/BUILDING.md](docs/BUILDING.md); how the recompilation works is in [doc
 GNU General Public License, version 3 ([LICENSE](LICENSE)), with a permission to combine it with NVIDIA DLSS and unRAR;
 [THIRD-PARTY.md](THIRD-PARTY.md) has that and the licences of what is used. How to help: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-This is a fan project, not affiliated with or endorsed by TYPE-MOON, Aniplex, Lasengle or SEGA.
+This is a fan project, not affiliated with or endorsed by TYPE-MOON, Aniplex, Lasengle or SEGA. The game shown in the screenshots
+belongs to them; those pictures are not under the licence above.
