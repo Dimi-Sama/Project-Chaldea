@@ -7,6 +7,7 @@ use super::{
     game::{self, Problem, Status},
     launch::{Outcome, Session, StartError},
     settings::Settings,
+    upscalers::{self, Kind},
 };
 use std::{
     cell::RefCell,
@@ -62,12 +63,24 @@ pub fn refusal(p: &Problem) -> String {
 pub fn prepare(source: Option<&Path>, layout: &Layout, say: &(dyn Fn(String) + Sync)) -> bool {
     match try_prepare(source, layout, say) {
         Ok(built) => {
+            fetch_upscalers(layout, say);
             say(format!("progress 1 {}", if built { "Ready" } else { "Already built" }));
             true
         }
         Err(p) => {
             say(refusal(&p));
             false
+        }
+    }
+}
+/// The upscaler files this computer can use, as a part of the setup the player asked for: the game's own menu can then offer
+/// them. The game is ready without them, so a failure is only told.
+fn fetch_upscalers(layout: &Layout, say: &(dyn Fn(String) + Sync)) {
+    let Ok(cfg) = Config::load(layout) else { return };
+    for kind in Kind::ALL.into_iter().filter(|k| upscalers::allowed() && k.useful() && upscalers::ready(&cfg, *k).is_none()) {
+        say(format!("progress 0.980 Downloading {}", kind.name()));
+        if let Err(e) = kind.official().download(&cfg, &|_, _| {}) {
+            say(format!("{} could not be downloaded, the game works without it: {e}", kind.name()));
         }
     }
 }

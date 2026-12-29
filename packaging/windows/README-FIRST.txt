@@ -14,6 +14,11 @@ The game opens thousands of files when it starts. With the antivirus of Windows 
 
 You need a graphics card with Vulkan 1.3 and a recent driver.
 
+NVIDIA DLSS and AMD FSR 4.1 / 3.1: choose one once in the launcher's Settings. The launcher then downloads its files (36 to
+59 MB) from the official GitHub page of NVIDIA or AMD, checks them, and keeps them in isolated\upscalers. Without them, or
+without internet, the game plays the same; FSR 1 and FSR 2 are included. With FGO_NO_UPSCALER_DOWNLOADS=1 the launcher
+downloads nothing for upscaling. These files belong to NVIDIA and AMD.
+
 Everything that is written is in the folder "isolated", here:
 
   saves / Masters      isolated\profiles

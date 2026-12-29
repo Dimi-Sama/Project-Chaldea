@@ -39,9 +39,7 @@ bool upscale_built(int kind){
 #ifdef FGO_HAS_FSR2
     if(kind==UPSCALER_FSR2)return true;
 #endif
-#ifdef FGO_HAS_DLSS
-    if(kind==UPSCALER_DLSS)return true;
-#endif
+    if(kind==UPSCALER_DLSS)return upscale_dlss_module_present();
 #if defined(_WIN32) && defined(FGO_HAS_FFXAPI)
     if(kind==UPSCALER_FFX)return true;
 #endif

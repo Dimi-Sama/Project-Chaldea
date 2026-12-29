@@ -141,7 +141,7 @@ const MODE_SIZES: [[u32; 2]; 7] = [[0, 0], [1280, 720], [1600, 900], [1920, 1080
 const MODE_NAMES: [&str; 7] = ["Platform default", "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160", "Auto (display)"];
 const UPSCALERS: [&str; 5] = ["Off", "AMD FSR 1 (whole frame)", "AMD FSR 2.2.1 (temporal)", "NVIDIA DLSS Super Resolution", "AMD FSR (SDK 2.4: FSR 4.1 / 3.1)"];
 const UPSCALERS_MISSING: [&str; 5] =
-    ["Off", "AMD FSR 1 (whole frame)", "AMD FSR 2 (not in this build)", "NVIDIA DLSS (not available here: see Advanced)", "AMD FSR SDK 2.4 (needs its Windows runtime)"];
+    ["Off", "AMD FSR 1 (whole frame)", "AMD FSR 2 (not in this build)", "NVIDIA DLSS (not available here: see Advanced)", "AMD FSR 4.1 / 3.1 (choose it in the launcher)"];
 /* the quality presets: the per-axis ratios the SDKs publish; DLSS names its native-resolution mode DLAA */
 #[rustfmt::skip]
 const QUALITIES: Names = &["Follow the 3D render scale", "Native (anti-aliasing only)", "Quality (1/1.5)", "Balanced (1/1.7)", "Performance (1/2)", "Ultra Performance (1/3)"];

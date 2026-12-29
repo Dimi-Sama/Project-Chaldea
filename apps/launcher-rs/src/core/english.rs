@@ -7,17 +7,17 @@
 use super::{
     config::{Config, slashes},
     ini::replace_file,
+    net::{agent, bad, fetch, hash, hex, net},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use ring::{digest, signature};
 use serde_json::Value;
 use std::{
     collections::HashMap,
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
+    fs::{self, File},
+    io::{self, Read, Seek, SeekFrom},
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
 };
 
 /// The build of `ago.exe`, from its PE header.
@@ -224,28 +224,6 @@ impl Updater {
     }
 }
 
-fn bad(text: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, text.into())
-}
-fn net(e: ureq::Error) -> io::Error {
-    match e {
-        ureq::Error::Io(e) => e,
-        e => io::Error::other(e.to_string()),
-    }
-}
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-fn hash(mut from: impl Read) -> io::Result<String> {
-    let (mut sum, mut buffer) = (digest::Context::new(&digest::SHA256), vec![0u8; 1 << 20]);
-    loop {
-        match from.read(&mut buffer)? {
-            0 => return Ok(hex(sum.finish().as_ref())),
-            n => sum.update(&buffer[..n]),
-        }
-    }
-}
-
 struct Release {
     version: String,
     zip: String,
@@ -343,15 +321,7 @@ fn same_files(pack: &Path, files: &HashMap<String, String>) -> bool {
 /// The whole check. Returns `UpToDate` or `Installed`.
 pub fn update(cfg: &Config, source: &Source, force: bool, tell: &dyn Fn(Status)) -> io::Result<Status> {
     tell(Status::Checking);
-    /* an error only means it was set before */
-    #[allow(deprecated)] /* ring builds with the plain C compilers this project already uses */
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .user_agent("fgo-launcher")
-        .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_recv_response(Some(Duration::from_secs(30)))
-        .build()
-        .into();
+    let agent = agent();
     let (dir, folder) = (directory(cfg), FOLDER);
     let release = latest(&agent, &source.latest)?;
     let mut record = Record::read(&dir);
@@ -372,7 +342,7 @@ pub fn update(cfg: &Config, source: &Source, force: bool, tell: &dyn Fn(Status))
 
     fs::create_dir_all(&dir)?;
     let part = dir.join(format!("download-{}.zip.part", release.version));
-    let mut zip = fetch(&agent, &release, &part, tell)?;
+    let mut zip = fetch(&agent, &release.zip, release.size, &part, &|have| tell(Status::Downloading(release.version.clone(), have, release.size)))?;
     tell(Status::Installing(release.version.clone()));
     zip.rewind()?;
     let sum = hash(&mut zip)?;
@@ -407,39 +377,6 @@ pub fn update(cfg: &Config, source: &Source, force: bool, tell: &dyn Fn(Status))
         let _ = fs::remove_dir_all(dir.join(older));
     }
     Ok(Status::Installed(release.version))
-}
-
-/// The zip, continuing an interrupted download.
-fn fetch(agent: &ureq::Agent, release: &Release, part: &Path, tell: &dyn Fn(Status)) -> io::Result<File> {
-    let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(part)?;
-    let mut have = file.metadata()?.len();
-    if have > release.size {
-        file.set_len(0)?;
-        have = 0;
-    }
-    if have < release.size {
-        let answer = agent.get(&release.zip).header("Range", format!("bytes={have}-")).call().map_err(net)?;
-        if answer.status() != 206 {
-            file.set_len(0)?;
-            have = 0;
-        }
-        file.seek(SeekFrom::Start(have))?;
-        let (mut body, mut buffer, mut told) = (answer.into_body().into_reader(), vec![0u8; 1 << 18], u64::MAX);
-        loop {
-            if told == u64::MAX || have - told >= 4 << 20 {
-                tell(Status::Downloading(release.version.clone(), have, release.size));
-                told = have;
-            }
-            let n = body.read(&mut buffer)?;
-            if n == 0 {
-                break;
-            }
-            file.write_all(&buffer[..n])?;
-            have += n as u64;
-        }
-        file.sync_all()?;
-    }
-    if have == release.size { Ok(file) } else { Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the download stopped early; it continues at the next check")) }
 }
 
 /// The files of one game build, each checked against the manifest while it is written.

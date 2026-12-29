@@ -6,7 +6,7 @@
  * game's TAA draw, or one backend in its place.
  *
  * This header is vendor neutral: no SDK type leaves the backend's own source file. A backend is optional at build time
- * (FGO_HAS_FSR2, FGO_HAS_DLSS) and at run time (its create function returns nullptr with the reason); the game always
+ * (FGO_HAS_FSR2; DLSS is a module of its own, modules/dlss) and at run time (its create function returns nullptr with the reason); the game always
  * keeps its own TAA as the fallback. */
 #ifndef FGO_VK_UPSCALE_H
 #define FGO_VK_UPSCALE_H
@@ -56,6 +56,7 @@ UpscaleBackend *upscale_create_fsr2(Device *d,std::string *why);
 /* quality: the settings' preset (0 follow, 1 native = DLAA, 2 quality, 3 balanced, 4 performance, 5 ultra performance) */
 UpscaleBackend *upscale_create_dlss(Device *d,uint32_t quality,std::string *why);
 UpscaleBackend *upscale_create_ffx(Device *d,std::string *why);
+bool upscale_dlss_module_present(); /* modules/dlss is beside the program (vk_upscale_dlss.cpp) */
 bool upscale_ffx_runtime_present(); /* the SDK's signed loader DLL is where it is loaded from (Windows) */
 bool upscale_built(int kind);
 /* extensions a backend needs at instance / device creation (DLSS: NGX's own), added when available; no-ops otherwise */

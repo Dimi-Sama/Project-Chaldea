@@ -111,7 +111,7 @@ struct FfxBackend : UpscaleBackend {
 UpscaleBackend *upscale_create_ffx(Device *d,std::string *why){
     const std::wstring path=ffx_dir()+L"\\amd_fidelityfx_loader_vk.dll";
     HMODULE m=LoadLibraryExW(path.c_str(),nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);
-    if(!m){if(why)*why="amd_fidelityfx_loader_vk.dll not found next to the executable or in FGO_FFX_RUNTIME_DIR";return nullptr;}
+    if(!m){if(why)*why="AMD's FSR files are not here yet: choose AMD FSR 4.1 / 3.1 in the launcher's Settings, it downloads them";return nullptr;}
     FfxBackend *b=new FfxBackend();b->d=d;b->dll=m;
     b->create=(PfnFfxCreateContext)GetProcAddress(m,"ffxCreateContext");b->destroy_fn=(PfnFfxDestroyContext)GetProcAddress(m,"ffxDestroyContext");
     b->query=(PfnFfxQuery)GetProcAddress(m,"ffxQuery");b->dispatch=(PfnFfxDispatch)GetProcAddress(m,"ffxDispatch");

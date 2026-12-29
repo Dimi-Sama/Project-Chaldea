@@ -23,16 +23,18 @@ What this package needs from your system (it never installs or replaces anything
   * a normal Wayland or X11 desktop with OpenGL, and libudev (part of systemd) for controllers. If a library is missing
     the launcher says so in a window.
 
-NVIDIA DLSS: the official NVIDIA DLSS runtime (libnvidia-ngx-dlss, SDK 310.9.16) is included in lib/dlss and found
-automatically. DLSS and DLAA appear in the game's Graphics menu only when NVIDIA's NGX really starts on your GPU;
-otherwise the game keeps its own anti-aliasing and FSR 2, and the Advanced page and the launcher say why.
-The runtime is NVIDIA's, under the licence in share/licenses/NVIDIA-DLSS-SDK-LICENSE.txt; DLSS is for NVIDIA GPUs only.
+NVIDIA DLSS: choose it once in the launcher's Settings. The launcher then downloads NVIDIA's own file (59 MB) from NVIDIA's
+GitHub page, checks it, and keeps it beside your saves. DLSS and DLAA then appear in the game's Graphics menu when NVIDIA's
+NGX really starts on your GPU; otherwise the game keeps its own anti-aliasing and FSR 2, and the Advanced page says why.
+That file is NVIDIA's, under the licence in share/licenses/NVIDIA-DLSS-SDK-LICENSE.txt; DLSS is for NVIDIA GPUs only.
+FSR 1 and FSR 2 are included. With FGO_NO_UPSCALER_DOWNLOADS=1 the launcher downloads nothing for upscaling.
 
 Where things are kept (your own folders, never inside the game folder):
   saves / Masters        ~/.local/state/fgo-arcade-portable/profiles
   recompiled game        ~/.local/state/fgo-arcade-portable/game-code  (an unpacked archive: .../game)
   session logs           ~/.local/state/fgo-arcade-portable/build/boot-p2
   launcher settings      ~/.config/fgo-arcade-portable
+  downloaded DLSS file   ~/.local/state/fgo-arcade-portable/upscalers
   shader cache           ~/.cache/fgo-arcade-portable/shaders
 
 This package contains no game code and no game files. You need your own copy of the game (version 11.51).

@@ -69,7 +69,7 @@ target_link_libraries(fgo_semantics PUBLIC fgo_core PRIVATE fgo_vk_glsl SDL3::SD
 include(cmake/fgo-fsr2.cmake)
 fgo_add_fsr2(fgo_semantics "${FGO_VULKAN_HEADERS}")
 include(cmake/fgo-dlss.cmake)
-fgo_add_dlss(fgo_semantics)
+fgo_add_dlss(fgo_semantics "${FGO_VULKAN_HEADERS}")
 set(FGO_FSR1_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/fidelityfx-fsr1" CACHE PATH "Pinned FidelityFX FSR 1 header directory")
 set(fgo_fsr1_dir "${FGO_FSR1_ROOT}")
 if(EXISTS "${fgo_fsr1_dir}/ffx_fsr1.h" AND EXISTS "${fgo_fsr1_dir}/ffx_a.h")

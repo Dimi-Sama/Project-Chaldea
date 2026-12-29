@@ -6,6 +6,7 @@ use super::{
     english, game, hosted,
     ini::replace_file,
     settings::Settings,
+    upscalers::{self, Kind},
 };
 use std::{
     fs::{self, File},
@@ -81,7 +82,7 @@ fn overlaps(a: &str, b: &str) -> bool {
 }
 
 /// Normalised locations of one launch.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Places {
     pub runner: String,
     pub image: String,
@@ -181,6 +182,13 @@ pub fn environment(cfg: &Config, set: &Settings, layout: &Layout, at: &Places) -
     put(set.gpu == "intel", "FGO_VK_DEVICE", "Intel");
     let fsr = clean(&layout.bin.join("../share/fsr1"));
     put(fsr.join("ffx_fsr1.h").is_file() && std::env::var_os("FGO_FSR1_DIR").is_none(), "FGO_FSR1_DIR", &slashes(&fsr));
+    for (kind, name) in [(Kind::Dlss, "FGO_DLSS_RUNTIME_DIR"), (Kind::Fsr, "FGO_FFX_RUNTIME_DIR")] {
+        if std::env::var_os(name).is_none()
+            && let Some(dir) = upscalers::ready(cfg, kind)
+        {
+            put(true, name, &native(&slashes(&clean(&dir))));
+        }
+    }
     if cfg!(target_os = "linux") {
         put(true, "FGO_RENDER_MODE", if cfg.render_mode.is_empty() { "auto" } else { &cfg.render_mode });
         put(true, "FGO_RENDERER_FALLBACK", "0");

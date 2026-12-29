@@ -39,7 +39,7 @@ static const char *const t_lang[] = {"ja", "en"};
 static const char *const n_lang[] = {"Japanese", "English (installed pack)"};
 static const char *const tab_names[TAB_COUNT] = {"Graphics", "Display", "Advanced", "Controls", "General"};
 static const char *const n_upscaler[] = {"Off", "AMD FSR 1 (whole frame)", "AMD FSR 2.2.1 (temporal)", "NVIDIA DLSS Super Resolution", "AMD FSR (SDK 2.4: FSR 4.1 / 3.1)"};
-static const char *const n_upscaler_missing[] = {"Off", "AMD FSR 1 (whole frame)", "AMD FSR 2 (not in this build)", "NVIDIA DLSS (not available here: see Advanced)", "AMD FSR SDK 2.4 (needs its Windows runtime)"};
+static const char *const n_upscaler_missing[] = {"Off", "AMD FSR 1 (whole frame)", "AMD FSR 2 (not in this build)", "NVIDIA DLSS (not available here: see Advanced)", "AMD FSR 4.1 / 3.1 (choose it in the launcher)"};
 /* the temporal upscalers' quality presets: the SDKs' published per-axis ratios (FSR 2 and DLSS use the same ones) */
 static const char *const n_upscale_quality[] = {"Follow the 3D render scale", "Native (anti-aliasing only)", "Quality (1/1.5)", "Balanced (1/1.7)",
                                                 "Performance (1/2)", "Ultra Performance (1/3)"};

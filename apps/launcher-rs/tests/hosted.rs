@@ -38,7 +38,7 @@ impl Place {
     /// Whether it succeeded, and the lines it printed.
     fn run(&self, args: &[&str]) -> (bool, Vec<String>) {
         let exe = self.0.join("pkg/bin").join(if cfg!(windows) { "launcher.exe" } else { "launcher" });
-        let out = Command::new(exe).args(args).env("RECOMPLAUNCHER", "1").env("RECOMPLAUNCHER_DATA", self.0.join("their data")).output().unwrap();
+        let out = Command::new(exe).args(args).env("RECOMPLAUNCHER", "1").env("RECOMPLAUNCHER_DATA", self.0.join("their data")).env("FGO_NO_UPSCALER_DOWNLOADS", "1").output().unwrap();
         (out.status.success(), String::from_utf8(out.stdout).unwrap().lines().map(str::to_owned).collect())
     }
     fn prepare(&self, copy: &Path) -> (bool, Vec<String>) {

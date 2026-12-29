@@ -5,4 +5,6 @@ pub mod hosted;
 pub mod ini;
 pub mod launch;
 pub mod masters;
+mod net;
 pub mod settings;
+pub mod upscalers;

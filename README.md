@@ -48,7 +48,7 @@ There is no public release yet.
 
 - Windows 10 / 11 and Linux x86-64 (tried on a Steam Deck), with Vulkan 1.3.
 - Local Masters with their own saves and backups, first summon, Grand Order battles, results.
-- A target of 60 to 180 images per second (the game itself keeps its 60 steps), up to 3840x2160, FSR and DLSS, keyboard, mouse and gamepad.
+- A target of 60 to 180 images per second (the game itself keeps its 60 steps), up to 3840x2160, FSR and DLSS (the launcher downloads DLSS and FSR 4.1 / 3.1 from NVIDIA and AMD when you choose them), keyboard, mouse and gamepad.
 - The menus in English, with the FGOAC scooby pack, which the launcher gets from its own page.
 
 Not kept yet when you close the game: the QP and materials won in quests. Quests, Master level and cards are kept.  
@@ -65,6 +65,7 @@ See [docs/BUILDING.md](docs/BUILDING.md); how the recompilation works is in [doc
 | --- | --- |
 | `apps/launcher-rs` | the launcher (Rust) |
 | `apps/recomp-rs` | the recompiler: `ago.exe` to C to a library (Rust, with Ghidra's SLEIGH) |
+| `modules/dlss` | the DLSS module (MIT), the one part linked with NVIDIA's code; loaded when present |
 | `src/runtime-rs` | the runtime (Rust): saves, services, window, sound, input, Vulkan renderer, what the game's code runs on |
 | `src/guest`, `src/runtime`, `src/render`, `src/core`, `src/native` | the C interfaces, what is still C++, and the C and C++ versions that the Rust ones are tested against |
 | `tests` | tests; most of them run the C and the Rust version of a module side by side |
@@ -77,7 +78,7 @@ See [docs/BUILDING.md](docs/BUILDING.md); how the recompilation works is in [doc
 
 ## Licence
 
-GNU General Public License, version 3 ([LICENSE](LICENSE)), with a permission to combine it with NVIDIA DLSS and unRAR;
+GNU General Public License, version 3 ([LICENSE](LICENSE)), with a permission to combine it with NVIDIA DLSS, AMD's FSR libraries and unRAR;
 [THIRD-PARTY.md](THIRD-PARTY.md) has that and the licences of what is used. How to help: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 This is a fan project, not affiliated with or endorsed by TYPE-MOON, Aniplex, Lasengle or SEGA. The game shown in the screenshots

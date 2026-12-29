@@ -4,7 +4,7 @@
 //!   fgo-launcher-rs --update-english          only checks and installs the English pack; result in the exit code and on stdout
 //!   fgo-launcher-rs --prepare [<folder|archive> | --game=<folder|archive>]  makes the game ready without a window (core/hosted.rs)
 //!   fgo-launcher-rs --play                    plays without a window of ours, until the game ends
-//!   self-test, starts nothing: --screenshot <png> [--page home|settings|masters|install|loading|preparing] [--tab n] [--size WxH]
+//!   self-test, starts nothing: --screenshot <png> [--page home|settings|masters|install|credits|loading|preparing] [--tab n] [--size WxH]
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
 use fgo_launcher::{
     core::{config::{Config, Layout}, english, game, hosted, launch::Stage},
@@ -101,6 +101,7 @@ fn main() -> std::process::ExitCode {
                 Some("settings") => app.open(Page::Settings),
                 Some("masters") => app.open(Page::Masters),
                 Some("install") => app.open(Page::Install),
+                Some("credits") => app.open(Page::Credits),
                 Some("loading") => app.preview_stage = Some(Stage::GameData),
                 Some("preparing") => app.preview_game = Some(game::Status::Compiling(118, 267)),
                 _ => {}

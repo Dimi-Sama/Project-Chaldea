@@ -20,7 +20,7 @@ fsr2=$(find "$DEPS/fidelityfx-fsr2" -maxdepth 3 -iname 'LICENSE.txt' | head -1)
 crt=$(ls -d "${FGO_VS:-/c/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools}"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
 unifont="$ROOT/src/runtime/overlay/LICENSE-UNIFONT-OFL.txt"
 for f in "$B/runtime-diagnostic-boot.exe" "$L/fgo-profiles.exe" "$L/fgo-launcher-rs.exe" "$LLVM/bin/clang.exe" "$LLVM/bin/lld-link.exe" \
-         "$builtins" "$unrar" "$licenses/LLVM-exception.txt" "$licenses/Apache-2.0.txt" "$DLSS/lib/Windows_x86_64/rel/nvngx_dlss.dll" \
+         "$builtins" "$unrar" "$licenses/LLVM-exception.txt" "$licenses/Apache-2.0.txt" "$B/chaldea_dlss.dll" \
          "$DLSS/LICENSE.txt" "$FSR1/ffx_fsr1.h" "$FSR1/ffx_a.h" "$FSR1/license.txt" "$sdl" "$glslang" "$fsr2" "$unifont" \
          "$crt/msvcp140.dll" "$crt/vcruntime140.dll" "$crt/vcruntime140_1.dll"; do
   [ -f "$f" ] || { echo "missing: $f"; exit 2; }
@@ -30,8 +30,9 @@ done
 mkdir -p "$out/bin" "$out/data" "$out/share/recomp" "$out/share/fsr1" "$out/licenses"
 cp "$B/runtime-diagnostic-boot.exe" "$L/fgo-launcher-rs.exe" "$L/fgo-profiles.exe" "$out/bin/"
 cp "$crt/msvcp140.dll" "$crt/vcruntime140.dll" "$crt/vcruntime140_1.dll" "$out/bin/"
-# NVIDIA DLSS: the redistributable runtime, unchanged; NGX looks for it beside the program
-cp "$DLSS/lib/Windows_x86_64/rel/nvngx_dlss.dll" "$out/bin/"
+# The DLSS module: the one file with NVIDIA code (modules/dlss). NVIDIA's own runtime and AMD's FSR 4.1 / 3.1 are not here:
+# the launcher downloads them from NVIDIA and AMD (apps/launcher-rs/src/core/upscalers.rs).
+cp "$B/chaldea_dlss.dll" "$out/bin/"; cp "$ROOT/modules/dlss/LICENSE" "$out/licenses/DLSS-module.txt"
 cp "$ROOT/experiments/runtime-boot/data/runtime.cfg" "$ROOT/experiments/runtime-boot/data/manifest.txt" "$out/data/"
 cp "$FSR1/ffx_a.h" "$FSR1/ffx_fsr1.h" "$FSR1/license.txt" "$out/share/fsr1/"
 cp "$LLVM/bin/clang.exe" "$LLVM/bin/lld-link.exe" "$builtins" "$out/share/recomp/"
@@ -49,6 +50,8 @@ sed 's/\r$//; s/$/\r/' "$ROOT/packaging/windows/README-FIRST.txt" > "$out/README
 printf '@start "" "%%~dp0bin\\fgo-launcher-rs.exe"\r\n' > "$out/Project Chaldea.bat"
 dirty=$(git -C "$ROOT" status --porcelain --untracked-files=no | head -n 1)
 (cd "$out" && { echo "commit $(git -C "$ROOT" rev-parse HEAD)${dirty:+ (modified)}"; find bin data share -type f | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done; } > manifest.txt)
+if grep -qa "NVSDK_NGX_VULKAN" "$out/bin/runtime-diagnostic-boot.exe"; then echo "NVIDIA code in the game's program"; exit 1; fi
+if find "$out" -iname 'nvngx*' -o -iname 'amd_fidelityfx*' | grep -q .; then echo "a file of NVIDIA or AMD in the package"; exit 1; fi
 if find "$out" -iname 'fgo-game*' -o -iname 'ago.exe' -o -iname '*.farc' | grep -q .; then echo "game content in the package"; exit 1; fi
 # every library a program asks for is in the package or part of Windows 10
 for f in "$out"/bin/*.exe "$out"/bin/*.dll "$out"/share/recomp/*.exe; do

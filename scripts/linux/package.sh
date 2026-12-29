@@ -136,22 +136,17 @@ cp "$LAUNCHER" "$STAGE/bin/fgo-launcher-rs"
 PROFILES=$(dirname "$LAUNCHER")/fgo-profiles
 [ -f "$PROFILES" ] || { echo "fgo-profiles missing beside the launcher: run sh scripts/build-launcher-rs.sh linux first" >&2; exit 2; }
 cp "$PROFILES" "$STAGE/bin/"
-# NVIDIA DLSS (SDK 310.9.16, github.com/NVIDIA/DLSS): the object-code runtime of the SDK's own redistributable "rel" folder, which
-# the SDK licence (section 1c) lets an application distribute, with the licence text. Never the "dev" runtime or any
-# developer file (headers, libraries, documents). The game finds it at <package>/lib/dlss (vk_upscale_dlss.cpp).
+# The DLSS module: the one file with NVIDIA code (modules/dlss), loaded by the game from <package>/lib/dlss (vk_upscale_dlss.cpp).
+# NVIDIA's own runtime is not here: the launcher downloads it from NVIDIA (apps/launcher-rs/src/core/upscalers.rs).
 DLSS_ROOT=${FGO_DLSS_ROOT:-$(cache_path FGO_DLSS_ROOT)}
 [ -n "$DLSS_ROOT" ] || DLSS_ROOT="$ROOTU/build/deps/nvidia-dlss-310.9.16"
-DLSS_SO=$(ls "$DLSS_ROOT"/lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.* 2>/dev/null | head -n 1)
-[ -n "$DLSS_SO" ] && [ -f "$DLSS_ROOT/LICENSE.txt" ] || { echo "the NVIDIA DLSS Linux runtime (rel) or its LICENSE.txt is missing under $DLSS_ROOT: refusing to package without it" >&2; exit 2; }
-DLSS_VERSION=${DLSS_SO##*.so.}
+DLSS_MODULE="$B/libchaldea_dlss.so"
+[ -f "$DLSS_MODULE" ] && [ -f "$DLSS_ROOT/LICENSE.txt" ] || { echo "the DLSS module or NVIDIA's LICENSE.txt is missing ($DLSS_MODULE, $DLSS_ROOT)" >&2; exit 2; }
+if grep -qa NVSDK_NGX_VULKAN "$STAGE/bin/fgo-arcade-portable"; then echo "NVIDIA code in the game's program" >&2; exit 1; fi
 mkdir -p "$STAGE/lib/dlss" "$STAGE/share/licenses"
-cp "$DLSS_SO" "$STAGE/lib/dlss/"
+cp "$DLSS_MODULE" "$STAGE/lib/dlss/"
 cp "$DLSS_ROOT/LICENSE.txt" "$STAGE/share/licenses/NVIDIA-DLSS-SDK-LICENSE.txt"
-cat > "$STAGE/lib/dlss/NOTICE.txt" <<NOTICE
-NVIDIA DLSS runtime (libnvidia-ngx-dlss.so.$DLSS_VERSION), from the NVIDIA DLSS SDK $DLSS_VERSION (https://github.com/NVIDIA/DLSS),
-redistributed unmodified under the NVIDIA RTX SDKs licence in ../../share/licenses/NVIDIA-DLSS-SDK-LICENSE.txt.
-DLSS is for use on systems with NVIDIA GPUs. NVIDIA, DLSS and NGX are trademarks of NVIDIA Corporation.
-NOTICE
+cp "$ROOTU/modules/dlss/LICENSE" "$STAGE/share/licenses/DLSS-module.txt"
 tests='arcade_service cabinet_service credit_configuration title_service local_profile local_master local_summon
 local_issue local_sortie local_quest local_event language_pack local_play digital_deck cpu_topology
 profile_store host_save device_service network_state virtual_lan free_play audio_output portable_bootstrap game_input ingame_overlay
@@ -180,7 +175,7 @@ mkdir -p "$STAGE/share/licenses" && cp "$ROOTU/LICENSE" "$ROOTU/THIRD-PARTY.md" 
 # shell scripts with LF line ends and the executable bit (the archive records it)
 for f in "$STAGE"/*.sh; do tr -d '\r' < "$f" > "$f.lf" && mv "$f.lf" "$f"; done
 # names stay for crash reports, the rest of the debug data is not for players
-"${FGO_LLVM:-/c/Program Files/LLVM}/bin/llvm-strip" --strip-debug "$STAGE/bin/fgo-arcade-portable" "$STAGE/bin/fgo-launcher-rs" "$STAGE/bin/fgo-profiles"
+"${FGO_LLVM:-/c/Program Files/LLVM}/bin/llvm-strip" --strip-debug "$STAGE/bin/fgo-arcade-portable" "$STAGE/bin/fgo-launcher-rs" "$STAGE/bin/fgo-profiles" "$STAGE/lib/dlss/libchaldea_dlss.so"
 [ -z "$tests" ] || chmod 755 "$STAGE"/tests/*_tests
 chmod 755 "$STAGE"/*.sh "$STAGE"/bin/* "$STAGE/Project Chaldea.desktop"
 {
@@ -189,8 +184,8 @@ chmod 755 "$STAGE"/*.sh "$STAGE"/bin/* "$STAGE/Project Chaldea.desktop"
     echo "built    $(date -u +%Y-%m-%dT%H:%M:%SZ) by scripts/linux/package.sh"
     echo "sysroot  $pin_info"
     echo "game     no game code or files inside; the launcher recompiles the player's own game"
-    echo "dlss     NVIDIA DLSS runtime $DLSS_VERSION bundled in lib/dlss (licence in share/licenses)"
-    echo "deps     fsr2 $(basename "$(cache_path FGO_FSR2_ROOT)"), sdl3 $(basename "$(dirname "$(cache_path FGO_SDL3_ROOT)")"), glslang $(basename "$(dirname "$(cache_path FGO_GLSLANG_ROOT)")"), dlss $DLSS_VERSION"
+    echo "dlss     module in lib/dlss; NVIDIA's runtime is downloaded by the launcher"
+    echo "deps     fsr2 $(basename "$(cache_path FGO_FSR2_ROOT)"), sdl3 $(basename "$(dirname "$(cache_path FGO_SDL3_ROOT)")"), glslang $(basename "$(dirname "$(cache_path FGO_GLSLANG_ROOT)")"), dlss $(basename "$DLSS_ROOT")"
     echo
     (CDPATH= cd -- "$STAGE" && find . -type f ! -name MANIFEST.txt | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done)
 } > "$STAGE/MANIFEST.txt"

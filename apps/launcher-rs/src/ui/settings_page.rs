@@ -1,6 +1,6 @@
 //! Settings: rows changed with left / right and saved at once, in the files the in-game menu edits too.
 use super::{App, Page, input::Act, theme::*};
-use crate::core::{config::RENDER_MODES, settings::*};
+use crate::core::{config::RENDER_MODES, settings::*, upscalers::{self, Kind}};
 use eframe::egui::{Align2, CursorIcon, Id, Painter, Rect, Sense, Ui, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,10 +57,12 @@ impl App {
                     row(Key::Upscaler, t("Mise à l'échelle", "Upscaling"), match s.upscaler.as_str() {
                         "fsr1" => "AMD FSR 1".into(),
                         "fsr2" => "AMD FSR 2".into(),
-                        "dlss" => "NVIDIA DLSS".into(),
-                        "fsr" => "AMD FSR (SDK)".into(),
+                        other if let Some(kind) = Kind::of(other) => match self.upscalers.status() {
+                            upscalers::Status::Downloading(k, have, all) if k == kind => format!("{} · {} %", kind.name(), have * 100 / all.max(1)),
+                            _ => kind.name().into(),
+                        },
                         _ => t("Aucune", "None").to_owned(),
-                    }, t("Calcule la 3D plus petite puis l'agrandit proprement : plus d'images par seconde. DLSS demande une carte RTX ; si le mode n'est pas disponible, le jeu garde son image normale.", "Renders the 3D smaller, then enlarges it cleanly: more frames per second. DLSS needs an RTX card; when a mode is not available the game keeps its normal picture.")),
+                    }, t("Calcule la 3D plus petite puis l'agrandit proprement : plus d'images par seconde. DLSS demande une carte RTX. Les fichiers de DLSS et de FSR 4.1 / 3.1 (36 à 59 Mo) sont téléchargés chez NVIDIA ou AMD quand tu les choisis. Si le mode n'est pas disponible, le jeu garde son image normale.", "Renders the 3D smaller, then enlarges it cleanly: more frames per second. DLSS needs an RTX card. The files of DLSS and FSR 4.1 / 3.1 (36 to 59 MB) are downloaded from NVIDIA or AMD when you choose them. When a mode is not available the game keeps its normal picture.")),
                 ];
                 if ["fsr2", "dlss", "fsr"].contains(&s.upscaler.as_str()) {
                     rows.push(row(Key::Quality, t("Qualité", "Quality"), match s.quality.as_str() {
@@ -215,7 +217,7 @@ impl App {
             }
         }
         if let Some(row) = rows.get(self.focus) {
-            let help = Rect::from_min_max(pos2(area.left() + width + 28.0, top), pos2(area.right(), top + 230.0));
+            let help = Rect::from_min_max(pos2(area.left() + width + 28.0, top), pos2(area.right(), top + 330.0));
             p.rect_filled(help, 8, PANEL);
             p.rect_filled(Rect::from_min_size(help.min, vec2(help.width(), 2.0)), 0, GOLD);
             p.text(help.min + vec2(22.0, 34.0), Align2::LEFT_CENTER, row.label, bold(19.0), TEXT);

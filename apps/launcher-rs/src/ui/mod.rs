@@ -1,4 +1,5 @@
 //! The launcher window: one painted scene, a menu on the left, driven the same way by mouse, keyboard and controller.
+mod credits;
 mod input;
 mod settings_page;
 pub mod theme;
@@ -11,6 +12,7 @@ use crate::core::{
     launch::{self, Ended, Outcome, Session, Stage, StartError},
     masters::{Master, State, Store},
     settings::Settings,
+    upscalers::{self, Fetcher, Kind},
 };
 use eframe::egui::{self, Align2, Color32, Context, CursorIcon, Id, Painter, Rect, Sense, Stroke, StrokeKind, Ui, ViewportCommand, WindowLevel, pos2, vec2};
 use input::{Act, Pad};
@@ -38,6 +40,7 @@ pub enum Page {
     Settings,
     Masters,
     Install,
+    Credits,
 }
 
 /// The entries of the home menu.
@@ -77,6 +80,11 @@ pub struct App {
     english: Updater,
     /// The last English status shown as a message.
     english_told: Status,
+    upscalers: Fetcher,
+    /// The last upscaler download status shown as a message.
+    upscalers_told: upscalers::Status,
+    /// The upscaler chosen, since when, and whether its files were asked for.
+    chosen: (Option<Kind>, Instant, bool),
     build: (String, Build),
     game: Preparer,
     /// The last preparation result shown as a message.
@@ -120,6 +128,9 @@ impl App {
             picker: None,
             english: Updater::default(),
             english_told: Status::Idle,
+            upscalers: Fetcher::default(),
+            upscalers_told: upscalers::Status::Idle,
+            chosen: (None, Instant::now(), false),
             build: (String::new(), Build::Unreadable),
             game: Preparer::default(),
             game_told: game::Status::Idle,
@@ -189,6 +200,50 @@ impl App {
             _ => {}
         }
         self.english_told = now;
+    }
+
+    /// Fetches NVIDIA's or AMD's files.
+    fn fetch_upscaler(&mut self, ctx: &Context, kind: Kind) {
+        if !upscalers::allowed() {
+            return self.say(self.tr("Les téléchargements DLSS / FSR sont coupés (FGO_NO_UPSCALER_DOWNLOADS).", "DLSS / FSR downloads are turned off (FGO_NO_UPSCALER_DOWNLOADS)."), true);
+        }
+        let ctx = ctx.clone();
+        self.upscalers.start(&self.cfg, kind, kind.official(), move || ctx.request_repaint());
+    }
+    /// Files are fetched once a choice has stayed for a moment, not while the player goes through the list.
+    fn follow_upscalers(&mut self, ctx: &Context) {
+        let kind = Kind::of(&self.set.upscaler);
+        if self.chosen.0 != kind {
+            self.chosen = (kind, Instant::now(), false);
+        }
+        if let (Some(kind), since, false) = self.chosen
+            && since.elapsed() > Duration::from_millis(1200)
+            && !self.upscalers.busy()
+        {
+            self.chosen.2 = true;
+            if kind.useful() && upscalers::ready(&self.cfg, kind).is_none() {
+                self.fetch_upscaler(ctx, kind);
+            }
+        }
+        let now = self.upscalers.status();
+        if now == self.upscalers_told {
+            return;
+        }
+        match &now {
+            upscalers::Status::Done(k) => self.say(format!("{} {}", k.name(), self.tr("est prêt.", "is ready.")), false),
+            upscalers::Status::Failed(k, e) => self.say(format!("{} {} {e}", k.name(), self.tr("n'a pas pu être téléchargé. Le jeu marche sans, avec son image normale.", "could not be downloaded. The game works without it, with its normal picture.")), true),
+            _ => {}
+        }
+        self.upscalers_told = now;
+    }
+    /// The state of one kind of files, in a few words.
+    fn upscaler_text(&self, kind: Kind) -> String {
+        match self.upscalers.status() {
+            upscalers::Status::Downloading(k, have, all) if k == kind => format!("{} {} %", self.tr("téléchargement", "downloading"), have * 100 / all.max(1)),
+            _ if upscalers::ready(&self.cfg, kind).is_some() => self.tr("prêt", "ready").into(),
+            _ if !kind.useful() => self.tr("pas pour cet ordinateur", "not for this computer").into(),
+            _ => self.tr("pas téléchargé", "not downloaded").into(),
+        }
     }
 
     fn prepared(&self) -> bool {
@@ -345,6 +400,7 @@ impl App {
     /// Follows the game; runs even while the window is minimised.
     fn follow(&mut self, ctx: &Context) {
         self.follow_english();
+        self.follow_upscalers(ctx);
         self.follow_game(ctx);
         if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned())) {
             self.take(ctx, &path);
@@ -420,6 +476,7 @@ impl App {
             Page::Settings => self.settings_page(ui, &p, full, &acts),
             Page::Masters => self.masters_page(ui, &p, full, &acts),
             Page::Install => self.install_page(ui, &p, full, &acts),
+            Page::Credits => self.credits_page(ui, &p, full, &acts),
         }
         self.footer(&p, full);
         self.show_toast(&p, full);
@@ -471,6 +528,7 @@ impl App {
             (self.tr("Réglages", "Settings"), Entry::Page(Page::Settings)),
             (self.tr("Masters", "Masters"), Entry::Page(Page::Masters)),
             (self.tr("Installation", "Installation"), Entry::Page(Page::Install)),
+            (self.tr("Crédits", "Credits"), Entry::Page(Page::Credits)),
             (self.tr("Quitter", "Quit"), Entry::Quit),
         ]);
         self.walk(acts, entries.len());
@@ -679,28 +737,37 @@ impl App {
         let other = game && self.build() == Build::Other;
         let (english_ok, english) = self.english_text();
         let saves = PathBuf::from(&self.cfg.profiles);
+        let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(|k| cfg!(windows) || *k == Kind::Dlss).collect();
+        let missing = kinds.iter().copied().find(|k| k.useful() && upscalers::ready(&self.cfg, *k).is_none());
+        let files = kinds.iter().map(|k| format!("{}{}{}", k.name(), self.tr(" : ", ": "), self.upscaler_text(*k))).collect::<Vec<_>>().join("   ·   ");
         let rows = [
             (self.tr("Dossier du jeu", "Game folder"), game && !other, if other { self.tr("Ce n'est pas la version 11.51", "Not version 11.51").into() } else if game { parent } else { self.tr("Pas encore choisi", "Not chosen yet").into() }, self.tr("Changer", "Change")),
             (self.tr("Pack anglais (FGOAC scooby)", "English pack (FGOAC scooby)"), english_ok, english, self.tr("Vérifier", "Check")),
+            (self.tr("Mise à l'échelle, chez NVIDIA et AMD", "Upscalers, from NVIDIA and AMD"), missing.is_none(), files, if missing.is_some() { self.tr("Télécharger", "Download") } else { self.tr("Ouvrir", "Open") }),
             (self.tr("Moteur du jeu", "Game runtime"), runner.is_file(), runner.display().to_string(), self.tr("Ouvrir", "Open")),
             (self.tr("Sauvegardes", "Saves"), saves.is_dir() || self.session.is_none(), saves.display().to_string(), self.tr("Ouvrir", "Open")),
             (self.tr("Journaux", "Logs"), true, self.cfg.sessions.clone(), self.tr("Ouvrir", "Open")),
         ];
         self.walk(acts, rows.len());
+        let pitch = ((area.height() - 30.0) / rows.len() as f32).min(88.0);
         for (i, (label, ok, detail, action)) in rows.iter().enumerate() {
-            let r = Rect::from_min_size(area.min + vec2(0.0, i as f32 * 88.0), vec2(area.width(), 78.0));
+            let r = Rect::from_min_size(area.min + vec2(0.0, i as f32 * pitch), vec2(area.width(), pitch - 8.0));
             let run = self.touch(ui, r, i, ("install", i)) || (self.focus == i && acts.contains(&Act::Accept));
             self.entry(ui.ctx(), p, r, i);
             p.circle_filled(r.left_center() + vec2(26.0, 0.0), 6.0, if *ok { GOOD } else { WARN });
-            p.text(r.left_top() + vec2(48.0, 26.0), Align2::LEFT_CENTER, label, bold(18.0), TEXT);
-            fitted(p, r.left_top() + vec2(48.0, 52.0), Align2::LEFT_CENTER, r.width() - 220.0, detail, body(14.0), SOFT);
+            p.text(r.left_center() + vec2(48.0, -13.0), Align2::LEFT_CENTER, label, bold(18.0), TEXT);
+            fitted(p, r.left_center() + vec2(48.0, 13.0), Align2::LEFT_CENTER, r.width() - 220.0, detail, body(14.0), SOFT);
             button(p, Rect::from_center_size(r.right_center() - vec2(80.0, 0.0), vec2(124.0, 38.0)), action, self.focus == i);
             if run {
                 match i {
                     0 => self.pick(ui.ctx(), false),
                     1 => self.check_english(ui.ctx(), true),
-                    2 => reveal(&self.layout.bin),
-                    3 => {
+                    2 => match missing {
+                        Some(kind) => self.fetch_upscaler(ui.ctx(), kind),
+                        None => reveal(kinds.iter().find_map(|k| upscalers::ready(&self.cfg, *k)).as_deref().and_then(std::path::Path::parent).unwrap_or(&self.layout.bin)),
+                    },
+                    3 => reveal(&self.layout.bin),
+                    4 => {
                         let _ = std::fs::create_dir_all(&saves);
                         reveal(&saves);
                     }
