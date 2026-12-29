@@ -737,7 +737,7 @@ impl App {
         let other = game && self.build() == Build::Other;
         let (english_ok, english) = self.english_text();
         let saves = PathBuf::from(&self.cfg.profiles);
-        let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(|k| cfg!(windows) || *k == Kind::Dlss).collect();
+        let kinds = Kind::ALL;
         let missing = kinds.iter().copied().find(|k| k.useful() && upscalers::ready(&self.cfg, *k).is_none());
         let files = kinds.iter().map(|k| format!("{}{}{}", k.name(), self.tr(" : ", ": "), self.upscaler_text(*k))).collect::<Vec<_>>().join("   ·   ");
         let rows = [

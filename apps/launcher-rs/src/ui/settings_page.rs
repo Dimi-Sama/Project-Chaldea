@@ -62,7 +62,7 @@ impl App {
                             _ => kind.name().into(),
                         },
                         _ => t("Aucune", "None").to_owned(),
-                    }, t("Calcule la 3D plus petite puis l'agrandit proprement : plus d'images par seconde. DLSS demande une carte RTX. Les fichiers de DLSS et de FSR 4.1 / 3.1 (36 à 59 Mo) sont téléchargés chez NVIDIA ou AMD quand tu les choisis. Si le mode n'est pas disponible, le jeu garde son image normale.", "Renders the 3D smaller, then enlarges it cleanly: more frames per second. DLSS needs an RTX card. The files of DLSS and FSR 4.1 / 3.1 (36 to 59 MB) are downloaded from NVIDIA or AMD when you choose them. When a mode is not available the game keeps its normal picture.")),
+                    }, t("Calcule la 3D plus petite puis l'agrandit proprement : plus d'images par seconde. DLSS demande une carte RTX. Les fichiers de DLSS et de FSR 4.1 (36 à 59 Mo) sont téléchargés chez NVIDIA ou AMD quand tu les choisis. Si le mode n'est pas disponible, le jeu garde son image normale.", "Renders the 3D smaller, then enlarges it cleanly: more frames per second. DLSS needs an RTX card. The files of DLSS and FSR 4.1 (36 to 59 MB) are downloaded from NVIDIA or AMD when you choose them. When a mode is not available the game keeps its normal picture.")),
                 ];
                 if ["fsr2", "dlss", "fsr"].contains(&s.upscaler.as_str()) {
                     rows.push(row(Key::Quality, t("Qualité", "Quality"), match s.quality.as_str() {
@@ -113,11 +113,7 @@ impl App {
                 }
                 step(modes, &mut self.cfg.render_mode, by);
             }
-            Key::Upscaler => {
-                /* the FSR SDK library is a Windows one */
-                let list = if cfg!(windows) { UPSCALERS } else { &UPSCALERS[..4] };
-                step(list, &mut s.upscaler, by);
-            }
+            Key::Upscaler => step(UPSCALERS, &mut s.upscaler, by),
             Key::Quality => step(&QUALITIES[1..], &mut s.quality, by),
             Key::Rate => {
                 let at = RATES.iter().position(|r| *r == s.target_fps).unwrap_or(0) as i32;

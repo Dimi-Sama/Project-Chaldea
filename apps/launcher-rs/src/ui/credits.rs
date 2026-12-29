@@ -17,7 +17,7 @@ impl App {
         ];
         let made = [
             ("NVIDIA DLSS", self.tr("© NVIDIA Corporation. NVIDIA, NVIDIA DLSS, NVIDIA NGX et RTX sont des marques de NVIDIA Corporation. Téléchargé chez NVIDIA si tu choisis DLSS.", "© NVIDIA Corporation. NVIDIA, NVIDIA DLSS, NVIDIA NGX and RTX are trademarks of NVIDIA Corporation. Downloaded from NVIDIA when you choose DLSS.")),
-            ("AMD FidelityFX Super Resolution", self.tr("© Advanced Micro Devices, Inc. AMD, FidelityFX et FSR sont des marques d'AMD. FSR 1 et 2 sont inclus ; FSR 4.1 / 3.1 est téléchargé chez AMD si tu le choisis.", "© Advanced Micro Devices, Inc. AMD, FidelityFX and FSR are trademarks of AMD. FSR 1 and 2 are included; FSR 4.1 / 3.1 is downloaded from AMD when you choose it.")),
+            ("AMD FidelityFX Super Resolution", self.tr("© Advanced Micro Devices, Inc. AMD, FidelityFX et FSR sont des marques d'AMD. FSR 1 et 2 sont inclus ; FSR 4.1 est téléchargé chez AMD si tu le choisis ; sous Linux il marche grâce à fsr4up-vk, de auz466.", "© Advanced Micro Devices, Inc. AMD, FidelityFX and FSR are trademarks of AMD. FSR 1 and 2 are included; FSR 4.1 is downloaded from AMD when you choose it; on Linux it runs through fsr4up-vk by auz466.")),
             ("Ghidra SLEIGH · LLVM · SDL · glslang · ash · egui · unRAR · Unifont", self.tr("Les autres outils et bibliothèques utilisés.", "The other tools and libraries in use.")),
         ];
         let half = (area.width() - 28.0) / 2.0;

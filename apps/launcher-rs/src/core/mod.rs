@@ -1,5 +1,6 @@
 pub mod config;
 pub mod english;
+pub mod fsr4;
 pub mod game;
 pub mod hosted;
 pub mod ini;

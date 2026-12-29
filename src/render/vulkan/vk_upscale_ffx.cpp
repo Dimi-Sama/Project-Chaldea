@@ -5,19 +5,11 @@
  * licence: redistribution allowed, no reverse engineering); the loader is loaded at run time from FGO_FFX_RUNTIME_DIR or
  * the executable's folder; headers come from FGO_FFX_ROOT (cmake/fgo-ffx.cmake); nothing of the SDK is committed.
  *
- * AMD has no Linux library. There, a library that answers the same API is loaded when the player has one:
- * amd_fidelityfx_upscaler_vk.so of fsr4up-vk (github.com/auz466/fsr4up-vk, MIT: FSR 4.1.2, on a Steam Deck its INT8 "Lite"
- * network), which each player builds from AMD's own DLL. It is in no package. It needs VK_KHR_compute_shader_derivatives and
- * a few features that the device enables when it has them.
- *
- * Which upscaler runs is the SDK's decision for this device: ffxQueryDescGetVersions lists the versions it offers here,
- * the context is created without a version override (the documented default), and ffxQueryGetProviderVersion reports the
- * one created. The label shown everywhere is that reported name, never an assumption about the hardware.
- *
- * Contract (ffx_upscale.h, docs/techniques/super-resolution-upscaler.md): the same captured inputs as FSR 2 (vk_temporal_
- * upscale.inc); inputs in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL for the dispatch (moved there and back to GENERAL),
- * output GENERAL; the colour is the game's display-encoded LDR picture (FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE with
- * FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB); motion in UV units scaled by the render size; reversed depth. */
+ * AMD has no Linux library. There, the FSR 4 module (modules/fsr4: fsr4up-vk, FSR 4.1.2, on a Steam Deck its INT8 "Lite"
+ * network) answers the same API: FGO_FSR4_MODULE, the executable's folder or <package>/lib/fsr4. AMD's shaders and networks are
+ * in a data file, made by the launcher from AMD's own DLL, in FGO_FFX_RUNTIME_DIR. It needs
+ * VK_KHR_compute_shader_derivatives and a few features that the device enables when it has them.
+ */
 #include "vk_upscale.h"
 #include <string>
 #include <vector>
@@ -25,6 +17,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include "../../../modules/fsr4/chaldea_fsr4.h"
 #include <dlfcn.h>
 #include <unistd.h>
 #define __declspec(x) /* the headers' own, for Windows */
@@ -59,22 +52,28 @@ static void *ffx_entry(FfxLibrary m,const char *name){return (void*)GetProcAddre
 static void ffx_close(FfxLibrary m){FreeLibrary(m);}
 #else
 typedef void *FfxLibrary;
-static std::string ffx_file(){
-    const char *name="/amd_fidelityfx_upscaler_vk.so";
-    if(const char *p=getenv("FGO_FFX_RUNTIME_DIR"))return std::string(p)+name;
+static std::string ffx_exe_dir(){
     char b[2048];ssize_t n=readlink("/proc/self/exe",b,sizeof b-1);std::string s(b,n>0?(size_t)n:0);size_t k=s.find_last_of('/');
-    return (k==std::string::npos?std::string("."):s.substr(0,k))+"/../lib/fsr"+name;
+    return k==std::string::npos?".":s.substr(0,k);
 }
-bool upscale_ffx_runtime_present(){return access(ffx_file().c_str(),R_OK)==0;}
+static std::string ffx_module(){
+    if(const char *p=getenv("FGO_FSR4_MODULE"))return p;
+    for(const char *at:{"/","/../lib/fsr4/"}){std::string f=ffx_exe_dir()+at+"libchaldea_fsr4.so";if(!access(f.c_str(),R_OK))return f;}
+    return "";
+}
+static std::string ffx_data(){const char *p=getenv("FGO_FFX_RUNTIME_DIR");return (p?std::string(p):ffx_exe_dir())+"/" CHALDEA_FSR4_DATA;}
+bool upscale_ffx_runtime_present(){return !ffx_module().empty()&&!access(ffx_data().c_str(),R_OK);}
 static FfxLibrary ffx_open(std::string *why){
-    const std::string file=ffx_file();
-    if(access(file.c_str(),R_OK)){if(why)*why="AMD has no FSR 4 / 3.1 library for Linux, and "+file+" (fsr4up-vk) is not there";return nullptr;}
-    void *m=dlopen(file.c_str(),RTLD_NOW|RTLD_LOCAL);
-    if(!m&&why){const char *e=dlerror();*why=std::string("the FSR library cannot be loaded: ")+(e?e:"?");}
+    const std::string file=ffx_module(),data=ffx_data();std::string no;void *m=nullptr;
+    if(file.empty())no="this package has no FSR 4 module";
+    else if(access(data.c_str(),R_OK))no="AMD's FSR files are not here yet: choose AMD FSR 4.1 in the launcher's Settings, it downloads them";
+    else if(!(m=dlopen(file.c_str(),RTLD_NOW|RTLD_LOCAL))){const char *e=dlerror();no=std::string("the FSR 4 module cannot be loaded: ")+(e?e:"?");}
+    else{const auto open=(chaldea_fsr4_open_fn)dlsym(m,CHALDEA_FSR4_ENTRY);if(!open||!open(data.c_str())){no="the FSR 4 data file is damaged: "+data;m=nullptr;}}
+    if(!m&&why)*why=no;
     return m;
 }
 static void *ffx_entry(FfxLibrary m,const char *name){return dlsym(m,name);}
-static void ffx_close(FfxLibrary){} /* it stays: opening it again reads 72 MB */
+static void ffx_close(FfxLibrary){} /* it stays, with its data */
 #endif
 static Device *g_ffx_device=nullptr;
 static void ffx_message(uint32_t type,const wchar_t *message){

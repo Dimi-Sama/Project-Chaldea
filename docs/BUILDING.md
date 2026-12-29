@@ -16,6 +16,7 @@ Python 3. The other parts are looked for in `build/deps`, or where `FGO_DEPS` sa
 | `SDL3-3.4.18/install-full` | SDL3, static | `sh scripts/fetch-sdl3.sh full` |
 | `fidelityfx-fsr1` | FSR 1 headers | `sh scripts/fetch-fsr1.sh` |
 | `fidelityfx-fsr2`, `fidelityfx-sdk-2.4.0` | FSR 2 and later | AMD's own releases |
+| `vulkan-headers-1.4.354` | newer Vulkan headers, for the FSR 4 module of Linux (`modules/fsr4`) only | KhronosGroup/Vulkan-Headers, v1.4.354 |
 | `nvidia-dlss-310.9.16` | DLSS SDK, for the DLSS module (`modules/dlss`) only; without it the game is built without DLSS | NVIDIA's own release |
 
 Then:

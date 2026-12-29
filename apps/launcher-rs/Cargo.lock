@@ -829,6 +829,7 @@ dependencies = [
  "eframe",
  "fgo-recomp",
  "fgo-runtime-rs",
+ "flate2",
  "fs4",
  "gilrs",
  "image",

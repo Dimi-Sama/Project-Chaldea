@@ -35,6 +35,7 @@ ureq = { version = "3", default-features = false, features = ["rustls-no-provide
 zip = { version = "2", default-features = false, features = ["bzip2", "deflate", "deflate64", "lzma"] }
 fgo-recomp = { path = "../recomp-rs" }
 fgo-runtime-rs = { path = "../../src/runtime-rs" }
+flate2 = "1.1"
 fs4 = { version = "0.13", default-features = false, features = ["sync"] }
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "ppmd"] }
 unrar = "0.5.8"

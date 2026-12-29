@@ -14,6 +14,13 @@ covered by their own licences, the licensors of this program give you the additi
 `modules/dlss` is a program of its own, under the MIT licence ([modules/dlss/LICENSE](modules/dlss/LICENSE)), not the GPL. It is
 the only part that is linked with NVIDIA's code. The game's program loads it when it is there and works without it.
 
+## The FSR 4 module for Linux
+
+`modules/fsr4` is fsr4up-vk by auz466 (github.com/auz466/fsr4up-vk, commit bef0104), under the MIT licence
+([modules/fsr4/LICENSE](modules/fsr4/LICENSE)), as a library of its own. AMD has no Linux version of FSR 4: this runs AMD's own
+shaders through Vulkan. They are in neither the repository nor the package; the launcher takes them out of AMD's DLL, which it
+downloads from AMD, on the player's computer. It is not AMD's, and AMD does not support it.
+
 ## Downloaded by the launcher, in no package
 
 When a player chooses them (or during the setup under another launcher), these files are fetched from their makers' official
@@ -23,7 +30,7 @@ project's licence, and nothing here gives any right to them.
 | What | From | Licence |
 | --- | --- | --- |
 | NVIDIA DLSS runtime 310.9.16 (`nvngx_dlss.dll`, `libnvidia-ngx-dlss.so`) | github.com/NVIDIA/DLSS | NVIDIA RTX SDKs licence |
-| AMD FSR SDK 2.4.0 (`amd_fidelityfx_loader_vk.dll`, `amd_fidelityfx_upscaler_vk.dll`), Windows | github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK | AMD's own: use and copying in binary form only |
+| AMD FSR SDK 2.4.0 (`amd_fidelityfx_loader_vk.dll`, `amd_fidelityfx_upscaler_vk.dll`); on Linux only the second, for its data | github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK | MIT (these two files are in the MIT list of the SDK's `docs/license.md`) |
 | FGOAC scooby, the English text | github.com/githubuser420x/FGOAC-scooby | its authors' |
 
 NVIDIA, NVIDIA DLSS, NVIDIA NGX and RTX are trademarks of NVIDIA Corporation. AMD, FidelityFX and FSR are trademarks of Advanced

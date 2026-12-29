@@ -3,7 +3,7 @@ use fgo_launcher::core::{
     config::{Config, Layout, slashes},
     launch,
     settings::Settings,
-    upscalers::{self, Fetcher, Kind, Piece, Set, Status},
+    fsr4, upscalers::{self, Fetcher, Kind, Piece, Set, Status},
 };
 use ring::digest;
 use std::{
@@ -56,7 +56,7 @@ impl Drop for Place {
 }
 fn set(base: &str, body: &[u8]) -> Set {
     let sha256 = digest::digest(&digest::SHA256, body).as_ref().iter().map(|b| format!("{b:02x}")).collect();
-    Set { folder: "test-1".into(), pieces: vec![Piece { name: "one.dll".into(), url: format!("{base}/one.dll"), size: body.len() as u64, sha256 }] }
+    Set { folder: "test-1".into(), pieces: vec![Piece { name: "one.dll".into(), url: format!("{base}/one.dll"), size: body.len() as u64, sha256 }], made: None }
 }
 fn bytes() -> Vec<u8> {
     (0..200_000u32).flat_map(|i| i.wrapping_mul(2_654_435_761).to_le_bytes()).collect()
@@ -135,8 +135,53 @@ fn the_game_is_told_where_the_files_are_only_when_all_are_there() {
             assert_eq!(upscalers::ready(&place.2, kind), None);
             assert_eq!(told(name), None);
             fs::File::create(dir.join(&p.name)).unwrap().set_len(p.size).unwrap();
+        }
+        if let Some((name, size, _)) = set.made {
+            assert_eq!(upscalers::ready(&place.2, kind), None);
+            fs::File::create(dir.join(name)).unwrap().set_len(size).unwrap();
+        }
+        for p in &set.pieces {
             assert!(p.url.starts_with("https://raw.githubusercontent.com/") && p.url.ends_with(&p.name) && p.sha256.len() == 64);
         }
         assert!(told(name).unwrap().replace('\\', "/").ends_with(&format!("upscalers/{}", set.folder)));
+    }
+}
+
+#[test]
+fn a_file_made_from_a_download_is_the_one_that_stays() {
+    let place = Place::new("made");
+    let make: upscalers::Make = |from, to| fs::write(to, &fs::read(from)?[..10]);
+    let set = Set { made: Some(("made.bin", 10, make)), ..set(&serve(bytes(), 0).0, &bytes()) };
+    set.download(&place.2, &|_, _| {}).unwrap();
+    let dir = set.ready(&place.2).unwrap();
+    assert_eq!(fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>(), ["made.bin"]);
+    let broken: upscalers::Make = |_, _| Err(std::io::Error::other("no"));
+    let set = Set { folder: "test-3".into(), made: Some(("made.bin", 10, broken)), ..set };
+    assert!(set.download(&place.2, &|_, _| {}).is_err());
+    assert_eq!(set.ready(&place.2), None);
+}
+
+#[test]
+fn the_fsr4_data_comes_out_of_the_dll_piece_by_piece() {
+    use std::io::Write;
+    let packed = |b: &[u8]| {
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+        z.write_all(b).unwrap();
+        z.finish().unwrap()
+    };
+    let (one, two) = (packed(&[7; 20]), packed(&[9; 5]));
+    let dll = [&b"xx"[..], &one, b"raw!", &two].concat();
+    let parts = format!("z 2 {}\nr {} 4\nz {} {}\n", one.len(), 2 + one.len(), 6 + one.len(), two.len());
+    let want = [&[7u8; 20][..], &[0; 12], b"raw!", &[0; 12], &[9; 5]].concat();
+    assert_eq!(fsr4::unpack(&dll, &parts, 53).unwrap(), want);
+    assert!(fsr4::unpack(&dll, &parts, 52).is_err());
+    assert!(fsr4::unpack(&dll[..dll.len() - 1], &parts, 53).is_err());
+    assert_eq!(fsr4::PARTS.lines().count(), 1019);
+    /* the real one, where it is (the test of the whole table) */
+    if let Some(real) = std::env::var_os("FGO_TEST_FSR_DLL") {
+        let to = std::env::temp_dir().join(format!("fgo fsr4 {}.bin", std::process::id()));
+        fsr4::make(real.as_ref(), &to).unwrap();
+        assert_eq!(fs::metadata(&to).unwrap().len(), fsr4::SIZE);
+        fs::remove_file(to).unwrap();
     }
 }

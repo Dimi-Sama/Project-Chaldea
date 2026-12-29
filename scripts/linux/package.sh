@@ -147,6 +147,12 @@ mkdir -p "$STAGE/lib/dlss" "$STAGE/share/licenses"
 cp "$DLSS_MODULE" "$STAGE/lib/dlss/"
 cp "$DLSS_ROOT/LICENSE.txt" "$STAGE/share/licenses/NVIDIA-DLSS-SDK-LICENSE.txt"
 cp "$ROOTU/modules/dlss/LICENSE" "$STAGE/share/licenses/DLSS-module.txt"
+# The FSR 4 module (modules/fsr4, MIT). AMD's shaders are not in it: the launcher takes them out of the DLL it downloads from AMD.
+[ -f "$B/libchaldea_fsr4.so" ] || { echo "the FSR 4 module is missing ($B/libchaldea_fsr4.so)" >&2; exit 2; }
+[ "$(wc -c < "$B/libchaldea_fsr4.so")" -lt 2000000 ] || { echo "the FSR 4 module is too big: is AMD's data in it?" >&2; exit 1; }
+mkdir -p "$STAGE/lib/fsr4"
+cp "$B/libchaldea_fsr4.so" "$STAGE/lib/fsr4/"
+{ cat "$ROOTU/modules/fsr4/LICENSE"; printf '\n\nAMD FidelityFX SDK, whose headers and open code it follows:\n\n'; cat "$ROOTU/modules/fsr4/LICENSE-AMD-FidelityFX.md"; } > "$STAGE/share/licenses/FSR4-module.txt"
 tests='arcade_service cabinet_service credit_configuration title_service local_profile local_master local_summon
 local_issue local_sortie local_quest local_event language_pack local_play digital_deck cpu_topology
 profile_store host_save device_service network_state virtual_lan free_play audio_output portable_bootstrap game_input ingame_overlay
@@ -175,7 +181,7 @@ mkdir -p "$STAGE/share/licenses" && cp "$ROOTU/LICENSE" "$ROOTU/THIRD-PARTY.md" 
 # shell scripts with LF line ends and the executable bit (the archive records it)
 for f in "$STAGE"/*.sh; do tr -d '\r' < "$f" > "$f.lf" && mv "$f.lf" "$f"; done
 # names stay for crash reports, the rest of the debug data is not for players
-"${FGO_LLVM:-/c/Program Files/LLVM}/bin/llvm-strip" --strip-debug "$STAGE/bin/fgo-arcade-portable" "$STAGE/bin/fgo-launcher-rs" "$STAGE/bin/fgo-profiles" "$STAGE/lib/dlss/libchaldea_dlss.so"
+"${FGO_LLVM:-/c/Program Files/LLVM}/bin/llvm-strip" --strip-debug "$STAGE/bin/fgo-arcade-portable" "$STAGE/bin/fgo-launcher-rs" "$STAGE/bin/fgo-profiles" "$STAGE/lib/dlss/libchaldea_dlss.so" "$STAGE/lib/fsr4/libchaldea_fsr4.so"
 [ -z "$tests" ] || chmod 755 "$STAGE"/tests/*_tests
 chmod 755 "$STAGE"/*.sh "$STAGE"/bin/* "$STAGE/Project Chaldea.desktop"
 {
@@ -185,6 +191,7 @@ chmod 755 "$STAGE"/*.sh "$STAGE"/bin/* "$STAGE/Project Chaldea.desktop"
     echo "sysroot  $pin_info"
     echo "game     no game code or files inside; the launcher recompiles the player's own game"
     echo "dlss     module in lib/dlss; NVIDIA's runtime is downloaded by the launcher"
+    echo "fsr4     module in lib/fsr4; its data is made by the launcher from AMD's own DLL"
     echo "deps     fsr2 $(basename "$(cache_path FGO_FSR2_ROOT)"), sdl3 $(basename "$(dirname "$(cache_path FGO_SDL3_ROOT)")"), glslang $(basename "$(dirname "$(cache_path FGO_GLSLANG_ROOT)")"), dlss $(basename "$DLSS_ROOT")"
     echo
     (CDPATH= cd -- "$STAGE" && find . -type f ! -name MANIFEST.txt | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done)
