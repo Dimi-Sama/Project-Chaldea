@@ -26,6 +26,7 @@ elif ! grep -q "^FGO_FSR2_ROOT:" "$B/CMakeCache.txt"; then
   "$CMAKE" -S "$(W "$ROOT")" -B "$(W "$B")" "-DFGO_FSR2_ROOT=$DEPS/fidelityfx-fsr2" "-DFGO_DLSS_ROOT=$DEPS/nvidia-dlss-310.9.16"
 fi
 # the ported runtime modules in Rust (cmake/fgo-rust.cmake), added to an older configuration too
+grep -q "^FGO_FFX_ROOT:PATH=C" "$B/CMakeCache.txt" || "$CMAKE" -S "$(W "$ROOT")" -B "$(W "$B")" "-DFGO_FFX_ROOT:PATH=$DEPS/fidelityfx-sdk-2.4.0"
 grep -q "^FGO_CARGO:FILEPATH=C" "$B/CMakeCache.txt" || "$CMAKE" -S "$(W "$ROOT")" -B "$(W "$B")" \
   "-DFGO_CARGO=$DEPS/rust/cargo/bin/cargo.exe" "-DFGO_RUSTUP_HOME=$DEPS/rust/rustup" "-DFGO_CARGO_HOME=$DEPS/rust/cargo"
 [ $MODULE = OFF ] || grep -q "^FGO_RELEASE:BOOL=ON" "$B/CMakeCache.txt" || "$CMAKE" -S "$(W "$ROOT")" -B "$(W "$B")" -DFGO_RELEASE=ON

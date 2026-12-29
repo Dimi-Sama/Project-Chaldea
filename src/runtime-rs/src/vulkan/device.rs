@@ -4,7 +4,7 @@
 //! rest is used where it exists, and each part has another way where it does not.
 use super::{funcs::Funcs, gpu::call, memory, submit::refused};
 use crate::{Status, engine::Diagnostics};
-use ash::{ext, khr, qcom, vk};
+use ash::{ext, khr, nv, qcom, vk};
 use std::{
     ffi::{CStr, CString, c_char},
     ptr,
@@ -193,6 +193,8 @@ impl Opening {
             dynamic_rendering: vk::TRUE,
             synchronization2: vk::TRUE,
             maintenance4: can13.maintenance4,
+            /* the FSR 4 networks for GPUs without 8-bit floats */
+            shader_integer_dot_product: can13.shader_integer_dot_product,
             shader_demote_to_helper_invocation: can13.shader_demote_to_helper_invocation,
             /* FSR 2's pipelines of 64 lanes */
             subgroup_size_control: can13.subgroup_size_control,
@@ -297,6 +299,19 @@ impl Opening {
         if o.memory_budget {
             names.push(ext::memory_budget::NAME.as_ptr());
         }
+        /* FSR 4's own shaders (vk_upscale_ffx.cpp); the structure of the NVIDIA extension is the same one */
+        let derivatives = [c"VK_KHR_compute_shader_derivatives", nv::compute_shader_derivatives::NAME]
+            .into_iter()
+            .find(|name| extensions.iter().any(|e| e.extension_name_as_c_str() == Ok(*name)));
+        let mut linear = vk::PhysicalDeviceComputeShaderDerivativesFeaturesNV::default();
+        if let Some(name) = derivatives {
+            call!(self.GetPhysicalDeviceFeatures2(o.physical, &mut vk::PhysicalDeviceFeatures2::default().push_next(&mut linear)));
+            if linear.compute_derivative_group_linear != 0 {
+                names.push(name.as_ptr());
+                linear.p_next = ptr::null_mut();
+                features = features.push_next(&mut linear);
+            }
+        }
         if o.tiles {
             names.push(qcom::tile_properties::NAME.as_ptr());
             features = features.push_next(&mut tiles);
@@ -374,6 +389,7 @@ fn core(can: &vk::PhysicalDeviceFeatures, int64: bool, pass_statistics: bool) ->
         shader_int64: flag(int64 && can.shader_int64 != 0),
         shader_int16: can.shader_int16,
         shader_storage_image_read_without_format: can.shader_storage_image_read_without_format,
+        shader_storage_image_extended_formats: can.shader_storage_image_extended_formats,
         depth_clamp: can.depth_clamp,
         multi_draw_indirect: can.multi_draw_indirect,
         draw_indirect_first_instance: can.draw_indirect_first_instance,

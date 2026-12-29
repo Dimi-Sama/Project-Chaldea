@@ -74,7 +74,7 @@ fgo_status vk_device_open(Device *d){
      logf(d,0,"Vulkan shader 64-bit integers: %s",e.shaderInt64?"native (shaderInt64)":forced?"lowered to 32-bit pairs (FGO_GLSL_NO_INT64=1)":"lowered to 32-bit pairs (the device has no shaderInt64)");}
     e.fragmentStoresAndAtomics=VK_TRUE;e.vertexPipelineStoresAndAtomics=VK_TRUE;e.shaderStorageImageWriteWithoutFormat=VK_TRUE;e.shaderClipDistance=VK_TRUE;
     e.imageCubeArray=VK_TRUE;e.shaderImageGatherExtended=VK_TRUE;
-    e.shaderInt16=f2.features.shaderInt16;e.shaderStorageImageReadWithoutFormat=f2.features.shaderStorageImageReadWithoutFormat;e.depthClamp=f2.features.depthClamp;
+    e.shaderInt16=f2.features.shaderInt16;e.shaderStorageImageExtendedFormats=f2.features.shaderStorageImageExtendedFormats;e.shaderStorageImageReadWithoutFormat=f2.features.shaderStorageImageReadWithoutFormat;e.depthClamp=f2.features.depthClamp;
     e.multiDrawIndirect=f2.features.multiDrawIndirect;e.drawIndirectFirstInstance=f2.features.drawIndirectFirstInstance;e.dualSrcBlend=f2.features.dualSrcBlend;
     e.fillModeNonSolid=f2.features.fillModeNonSolid;e.wideLines=f2.features.wideLines;e.largePoints=f2.features.largePoints;e.depthBounds=f2.features.depthBounds;
     e.shaderImageGatherExtended=VK_TRUE;e.sampleRateShading=f2.features.sampleRateShading;e.occlusionQueryPrecise=f2.features.occlusionQueryPrecise;
@@ -89,7 +89,8 @@ fgo_status vk_device_open(Device *d){
     e12.vulkanMemoryModelDeviceScope=q12.vulkanMemoryModelDeviceScope;e12.shaderSubgroupExtendedTypes=q12.shaderSubgroupExtendedTypes;e12.samplerMirrorClampToEdge=q12.samplerMirrorClampToEdge;
     e12.uniformBufferStandardLayout=q12.uniformBufferStandardLayout;e12.shaderOutputLayer=q12.shaderOutputLayer;e12.shaderOutputViewportIndex=q12.shaderOutputViewportIndex;
     VkPhysicalDeviceVulkan13Features &e13=d->f13;e13={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};e13.dynamicRendering=VK_TRUE;e13.synchronization2=VK_TRUE;
-    e13.maintenance4=q13.maintenance4;e13.shaderDemoteToHelperInvocation=q13.shaderDemoteToHelperInvocation;
+    e13.maintenance4=q13.maintenance4;e13.shaderIntegerDotProduct=q13.shaderIntegerDotProduct; /* the FSR 4 networks for GPUs without 8-bit floats */
+    e13.shaderDemoteToHelperInvocation=q13.shaderDemoteToHelperInvocation;
     e13.subgroupSizeControl=q13.subgroupSizeControl;e13.computeFullSubgroups=q13.computeFullSubgroups; /* FSR 2's wave64 pipelines (RDNA) */
     std::vector<const char*> enable={VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     e2.pNext=&e11;e11.pNext=&e12;e12.pNext=&e13;void **tail=&e13.pNext;
@@ -123,6 +124,12 @@ fgo_status vk_device_open(Device *d){
          !allow_present_fences?"FGO_VK_PRESENT_FENCES=0 diagnostic control; legacy idle + swapchain-first fallback (presentation completion unproven)":
          "no swapchain maintenance1 feature/dependencies; legacy idle + swapchain-first fallback (presentation completion unproven)");
     if(has_ext(dext,VK_EXT_MEMORY_BUDGET_EXTENSION_NAME)){enable.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);d->has_memory_budget=true;}
+    /* FSR 4's own shaders (vk_upscale_ffx.cpp); the structure of the NVIDIA extension is the same one */
+    VkPhysicalDeviceComputeShaderDerivativesFeaturesNV ecd{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_NV};
+    for(const char *name:{"VK_KHR_compute_shader_derivatives",VK_NV_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME})if(has_ext(dext,name)){
+        VkPhysicalDeviceFeatures2 q{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};q.pNext=&ecd;d->fn.GetPhysicalDeviceFeatures2(d->physical,&q);
+        if(ecd.computeDerivativeGroupLinear){ecd.pNext=nullptr;enable.push_back(name);*tail=&ecd;tail=&ecd.pNext;}
+        break;}
 #ifdef VK_QCOM_tile_properties
     /* FGO_VK_TILE_PROPERTIES=1 (diagnostic, Qualcomm): the tile size the driver picks for a render pass, into the pass census */
     VkPhysicalDeviceTilePropertiesFeaturesQCOM etp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TILE_PROPERTIES_FEATURES_QCOM};

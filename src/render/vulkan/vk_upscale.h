@@ -14,7 +14,7 @@
 #include <string>
 
 namespace fgovk {
-enum UpscalerKind : int { UPSCALER_GAME_TAA=0, UPSCALER_FSR2=1, UPSCALER_DLSS=2, UPSCALER_FFX=3 /* AMD FSR SDK 2.4 (FSR 4.1.2 / 3.1.6, Windows) */ };
+enum UpscalerKind : int { UPSCALER_GAME_TAA=0, UPSCALER_FSR2=1, UPSCALER_DLSS=2, UPSCALER_FFX=3 /* AMD FSR SDK 2.4 (FSR 4.1.2 / 3.1.6) */ };
 const char *upscaler_name(int kind);
 
 /* A game image as a backend sees it. Every image arrives in VK_IMAGE_LAYOUT_GENERAL (the executor's single layout) and must
@@ -57,7 +57,7 @@ UpscaleBackend *upscale_create_fsr2(Device *d,std::string *why);
 UpscaleBackend *upscale_create_dlss(Device *d,uint32_t quality,std::string *why);
 UpscaleBackend *upscale_create_ffx(Device *d,std::string *why);
 bool upscale_dlss_module_present(); /* modules/dlss is beside the program (vk_upscale_dlss.cpp) */
-bool upscale_ffx_runtime_present(); /* the SDK's signed loader DLL is where it is loaded from (Windows) */
+bool upscale_ffx_runtime_present(); /* the library is where it is loaded from */
 bool upscale_built(int kind);
 /* extensions a backend needs at instance / device creation (DLSS: NGX's own), added when available; no-ops otherwise */
 void vk_upscale_instance_extensions(const std::vector<VkExtensionProperties> &have,std::vector<const char*> &enable);
