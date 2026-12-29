@@ -21,7 +21,7 @@ SHA256=9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3
 URL="https://github.com/libsdl-org/SDL/releases/download/release-$VERSION/SDL3-$VERSION.tar.gz"
 
 ROOTU="$(cd "$(dirname "$0")/.." && pwd)"
-DEPS="$ROOTU/build/deps"
+DEPS="${FGO_DEPS:-$ROOTU/build/deps}"
 BASE="$DEPS/SDL3-$VERSION"
 ARCHIVE="$DEPS/download/SDL3-$VERSION.tar.gz"
 SDK='C:\Program Files (x86)\Windows Kits\10'

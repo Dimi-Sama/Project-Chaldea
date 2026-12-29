@@ -20,7 +20,7 @@ if [ ! -f "$B/CMakeCache.txt" ]; then
     "-DFGO_VULKAN_HEADERS=$DEPS/headers-1.3.290/Vulkan-Headers-b379292b2ab6df5771ba9870d53cf8b2c9295daf/include" \
     "-DFGO_FSR1_ROOT=$DEPS/fidelityfx-fsr1" "-DFGO_FSR2_ROOT=$DEPS/fidelityfx-fsr2" "-DFGO_DLSS_ROOT=$DEPS/nvidia-dlss-310.9.16" \
     "-DFGO_BOOT_GENERATED_DIR=${FGO_BOOT_GENERATED_DIR:-}" \
-    -DFGO_BOOT_POOL_OPT=-O2 -DFGO_LIFT_LOCAL_FLAGS=ON -DFGO_GAME_MODULE=$MODULE
+    -DFGO_BOOT_POOL_OPT=-O2 -DFGO_LIFT_LOCAL_FLAGS=ON -DFGO_GAME_MODULE=$MODULE -DFGO_RELEASE=$MODULE
 elif ! grep -q "^FGO_FSR2_ROOT:" "$B/CMakeCache.txt"; then
   # an older configuration: the temporal upscalers' SDKs (V0.3.1) added to it
   "$CMAKE" -S "$(W "$ROOT")" -B "$(W "$B")" "-DFGO_FSR2_ROOT=$DEPS/fidelityfx-fsr2" "-DFGO_DLSS_ROOT=$DEPS/nvidia-dlss-310.9.16"
@@ -28,4 +28,5 @@ fi
 # the ported runtime modules in Rust (cmake/fgo-rust.cmake), added to an older configuration too
 grep -q "^FGO_CARGO:FILEPATH=C" "$B/CMakeCache.txt" || "$CMAKE" -S "$(W "$ROOT")" -B "$(W "$B")" \
   "-DFGO_CARGO=$DEPS/rust/cargo/bin/cargo.exe" "-DFGO_RUSTUP_HOME=$DEPS/rust/rustup" "-DFGO_CARGO_HOME=$DEPS/rust/cargo"
+[ $MODULE = OFF ] || grep -q "^FGO_RELEASE:BOOL=ON" "$B/CMakeCache.txt" || "$CMAKE" -S "$(W "$ROOT")" -B "$(W "$B")" -DFGO_RELEASE=ON
 "$NINJA" -C "$(W "$B")" "$@"

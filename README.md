@@ -51,6 +51,9 @@ There is no public release yet.
 - A target of 60 to 180 images per second (the game itself keeps its 60 steps), up to 3840x2160, FSR and DLSS, keyboard, mouse and gamepad.
 - The menus in English, with the FGOAC scooby pack, which the launcher gets from its own page.
 
+Not kept yet when you close the game: the QP and materials won in quests. Quests, Master level and cards are kept.  
+The first start of the game can take most of a minute on Windows, because its antivirus reads thousands of files.
+
 Not there: online play, the arcade network, cards, payments. The runtime does not imitate the services of the cabinet that
 protect it; what a local player needs is answered locally.
 

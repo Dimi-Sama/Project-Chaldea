@@ -76,11 +76,18 @@ function(fgo_add_rust_library)
   if(FGO_CARGO_HOME)
     list(APPEND environment "CARGO_HOME=${FGO_CARGO_HOME}")
   endif()
-  list(APPEND environment "FGO_OWN_GAMES=${FGO_OWN_GAMES}")
+  list(APPEND environment "FGO_OWN_GAMES=${FGO_OWN_GAMES}" "FGO_CHECKOUT=${fgo_checkout}")
+  # messages of a crash name source files: in a release, without where they are on this computer
+  set(options)
+  if(FGO_RELEASE)
+    file(WRITE "${out}/release.toml.new" "[build]\nrustflags = ['--remap-path-prefix=${CMAKE_CURRENT_SOURCE_DIR}=.', '--remap-path-prefix=${FGO_CARGO_HOME}=cargo', '--remap-path-prefix=${FGO_RUSTUP_HOME}=rustup']\n")
+    file(COPY_FILE "${out}/release.toml.new" "${out}/release.toml" ONLY_IF_DIFFERENT)
+    set(options --config "${out}/release.toml")
+  endif()
   # its text is in the key of the translation cache (src/runtime-rs/src/shaders/cache.rs)
   list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/src/render/vulkan/vk_glslang.cpp")
   add_custom_command(OUTPUT "${lib}"
-    COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${FGO_CARGO}" build --release --locked --quiet --features ${features} --target ${triple} --manifest-path "${dir}/Cargo.toml"
+    COMMAND "${CMAKE_COMMAND}" -E env ${environment} "${FGO_CARGO}" build ${options} --release --locked --quiet --features ${features} --target ${triple} --manifest-path "${dir}/Cargo.toml"
     COMMAND "${CMAKE_COMMAND}" -E touch "${lib}"
     DEPENDS ${sources} "${dir}/Cargo.toml" "${dir}/Cargo.lock" COMMENT "Rust runtime modules" VERBATIM)
   add_custom_target(fgo_runtime_rs_build DEPENDS "${lib}")

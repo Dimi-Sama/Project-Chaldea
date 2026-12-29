@@ -26,6 +26,7 @@ the additional permission to convey the resulting work.
 | AMD FidelityFX FSR 1, FSR 2 and SDK | MIT |
 | NVIDIA DLSS SDK | NVIDIA's own licence; not free software |
 | LLVM / clang, with which the player's PC compiles the game | Apache 2.0 with LLVM exceptions |
+| Microsoft Visual C++ runtime (`msvcp140.dll`, `vcruntime140*.dll`), beside the Windows programs | Microsoft's own terms, as a part of Visual Studio that may be given out |
 | unRAR, for rar archives | its own licence: free to use, but not to make a rar compressor |
 | Rust crates (`Cargo.lock` of each program) | mostly MIT or Apache 2.0 |
 

@@ -13,6 +13,16 @@ fn main() {
         eprintln!("the work image cannot be read");
         std::process::exit(2);
     }
+    /* "taken 2": the first two starts find the game's place in memory taken */
+    if let Some(times) = mode.strip_prefix("taken ") {
+        let file = session.join("starts.txt");
+        let before = fs::read_to_string(&file).unwrap_or_default();
+        fs::write(&file, format!("{before}x")).unwrap();
+        if before.len() < times.parse().unwrap() {
+            eprintln!("the game's place in memory is not free");
+            std::process::exit(5);
+        }
+    }
     for line in ["portable.startup stage=runtime-create", "guest stream: stand-in", "portable.startup stage=guest-enter", "portable.startup stage=loading-screen pass=3"] {
         eprintln!("{line}");
         sleep(Duration::from_millis(60));
@@ -20,7 +30,7 @@ fn main() {
     /* FGO_STAND_IN_MS: how long the "game" stays open (window tests) */
     sleep(Duration::from_millis(env::var("FGO_STAND_IN_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0)));
     match mode.as_str() {
-        "ok" => report(r#"{"failureSymbol":"","loopPasses":3}"#),
+        mode if mode == "ok" || mode.starts_with("taken") => report(r#"{"failureSymbol":"","loopPasses":3}"#),
         "stopped" => {
             report(r#"{"failureSymbol":"some_import"}"#);
             std::process::exit(1)

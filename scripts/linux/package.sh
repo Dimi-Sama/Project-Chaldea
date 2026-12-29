@@ -1,5 +1,5 @@
 #!/bin/sh
-# FGO Arcade Portable: the Linux x86-64 package made from build/player-linux (PLAYER=1 scripts/qa/build-linux.sh).
+# Project Chaldea: the Linux x86-64 package made from build/player-linux (PLAYER=1 scripts/qa/build-linux.sh).
 #
 #   sh scripts/linux/package.sh                       for players
 #   FGO_PACKAGE_TESTS=1 sh scripts/linux/package.sh   with the tests, for another computer (580 MB more, unpacked)
@@ -124,6 +124,11 @@ cp "$TOOLS/clang" "$TOOLS/mold" "$TOOLS/libclang_rt.builtins.a" "$STAGE/share/re
 cp "$TOOLS/mold-LICENSE.txt" "$STAGE/share/licenses/mold.txt"
 cp "$UNRAR" "$STAGE/share/licenses/unrar.txt"
 cp "$ROOTU/apps/recomp-rs/sleigh/LICENSE-ghidra.txt" "$STAGE/share/licenses/Ghidra-SLEIGH.txt"
+FSR2=$(find "${FGO_DEPS:-$ROOTU/build/deps}/fidelityfx-fsr2" -maxdepth 3 -iname 'LICENSE.txt' | head -n 1)
+[ -f "$FSR2" ] || { echo 'the licence of FSR 2 is missing' >&2; exit 2; }
+cp "$FSR2" "$STAGE/share/licenses/AMD-FSR2.txt"
+cp "$ROOTU/src/runtime/overlay/LICENSE-UNIFONT-OFL.txt" "$STAGE/share/licenses/Unifont.txt"
+python "$ROOTU/scripts/package_check.py" licenses "$RUST/cargo/registry/src" "$STAGE/share/licenses/Rust-crates.txt" "$ROOTU/apps/launcher-rs/Cargo.lock" "$ROOTU/src/runtime-rs/Cargo.lock"
 # The launcher (apps/launcher-rs, cross-built by scripts/build-launcher-rs.sh linux): one file, no toolkit to bundle.
 LAUNCHER=${FGO_LAUNCHER:-$ROOTU/build/launcher-rs/x86_64-unknown-linux-gnu/release/fgo-launcher-rs}
 [ -f "$LAUNCHER" ] || { echo "launcher missing: run sh scripts/build-launcher-rs.sh linux first" >&2; exit 2; }
@@ -189,6 +194,7 @@ chmod 755 "$STAGE"/*.sh "$STAGE"/bin/* "$STAGE/Project Chaldea.desktop"
     echo
     (CDPATH= cd -- "$STAGE" && find . -type f ! -name MANIFEST.txt | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done)
 } > "$STAGE/MANIFEST.txt"
+python "$ROOTU/scripts/package_check.py" paths "$STAGE"
 # nothing of the game or of a session may be in the package
 if (CDPATH= cd -- "$STAGE" && find . \( -iname '*.exe' -o -iname '*.farc' -o -iname '*.fgs' -o -iname '*.local' -o -iname '*.bmp' -o -iname 'ago*' -o -iname 'libfgo-game*' \) | grep -q .); then
     echo "refused: game or save files found in the staging directory"; exit 3

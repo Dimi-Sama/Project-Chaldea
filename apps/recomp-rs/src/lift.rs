@@ -184,6 +184,12 @@ fn rip_slot(code: &[u8], rva: u32) -> Option<u32> {
     Some(rva.wrapping_add(code.len() as u32).wrapping_add(disp as u32))
 }
 
+/// `jmp [memory]`. The compiler's jump tables always end in a jump through a register.
+fn through_memory(code: &[u8]) -> bool {
+    let op = &code[usize::from(code.first().is_some_and(|b| b & 0xf0 == 0x40))..];
+    matches!(op, [0xff, modrm, ..] if modrm >> 3 & 7 == 4 && modrm >> 6 != 3)
+}
+
 impl<'a> Lifter<'a> {
     pub fn new(image: &'a Image, map: &'a Map) -> Result<Lifter<'a>> {
         Ok(Lifter { decoder: Decoder::new(image)?, map, userops: map.userops.iter().map(|(i, n)| (*i, n.as_str())).collect() })
@@ -321,6 +327,9 @@ impl<'a> Lifter<'a> {
                 }
                 let value = rd(b, input(0)?)?;
                 if let Some((_, targets)) = b.func.switches.iter().find(|(at, _)| *at == site) {
+                    if through_memory(code) {
+                        return Err("a jump table for a jump through memory, which is a virtual call".into());
+                    }
                     let mut t = if self.map.repaired.contains(&site) { format!("fgo_boot_repaired_switch(s, {value});") } else { format!("LIFT_SWITCH(0x{site:x});") };
                     let _ = write!(t, " switch ({value}) {{");
                     for r in targets {
@@ -449,5 +458,19 @@ impl<'a> Lifter<'a> {
             other => return Err(format!("operation {other:?}")),
         };
         Ok(format!("{l} = {value};"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::through_memory;
+    #[test]
+    fn a_virtual_call_at_the_end_is_not_a_jump_table() {
+        for call in [&[0xff, 0x60, 0x20][..], &[0x48, 0xff, 0x60, 0x50], &[0xff, 0x20], &[0x41, 0xff, 0xa0, 0, 1, 0, 0]] {
+            assert!(through_memory(call));
+        }
+        for table in [&[0xff, 0xe0][..], &[0x41, 0xff, 0xe2], &[0x48, 0xff, 0xe1]] {
+            assert!(!through_memory(table));
+        }
     }
 }

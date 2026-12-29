@@ -251,16 +251,21 @@ enum Part<'a> {
 /// used here, and `work` is removed after success. The game program is only read.
 pub fn prepare(game: &Path, tools: &Path, work: &Path, out: &Path, progress: &(dyn Fn(Step) + Sync), cancel: &AtomicBool) -> Result<()> {
     progress(Step::Checking);
+    let map = game_map()?;
+    let image = Image::parse(fs::read(game).map_err(io(game))?)?;
+    if image.sha256() != map.image_sha256 {
+        return Err("this ago.exe is not the program of version 11.51".into());
+    }
+    make(&image, &map, tools, work, out, progress, cancel)
+}
+
+/// `prepare` for any program and its map.
+pub fn make(image: &Image, map: &Map, tools: &Path, work: &Path, out: &Path, progress: &(dyn Fn(Step) + Sync), cancel: &AtomicBool) -> Result<()> {
     let (clang, linker, support) = (tools.join(COMPILER), tools.join(linker()), tools.join(support()));
     for tool in [&clang, &linker, &support] {
         if !tool.is_file() {
             return Err(format!("missing: {}", tool.display()));
         }
-    }
-    let map = game_map()?;
-    let image = Image::parse(fs::read(game).map_err(io(game))?)?;
-    if image.sha256() != map.image_sha256 {
-        return Err("this ago.exe is not the program of version 11.51".into());
     }
     let include = work.join("include");
     for (name, text) in HEADERS {
@@ -270,7 +275,7 @@ pub fn prepare(game: &Path, tools: &Path, work: &Path, out: &Path, progress: &(d
     }
     // the tables of the whole program, needed by every part, come from a first quick pass
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let (functions, table) = translate::tables(&map, &translate::chunks(&image, &map, threads, |_, _, _| {
+    let (functions, table) = translate::tables(map, &translate::chunks(image, map, threads, |_, _, _| {
         if cancel.load(Ordering::Relaxed) { Err(CANCELLED.into()) } else { Ok(()) }
     })?);
     write(&include.join("lift_funcs.h"), registers_apart(functions).as_bytes())?;
@@ -284,7 +289,7 @@ pub fn prepare(game: &Path, tools: &Path, work: &Path, out: &Path, progress: &(d
     let (total, done, id) = (parts.len(), AtomicUsize::new(0), build_id());
     progress(Step::Compiling { done: 0, total });
     let objects = Mutex::new(Vec::new());
-    let start = || crate::lift::Lifter::new(&image, &map);
+    let start = || crate::lift::Lifter::new(image, map);
     translate::parallel(&parts, workers(), start, |lifter, part| {
         if cancel.load(Ordering::Relaxed) {
             return Err(CANCELLED.into());
@@ -299,7 +304,7 @@ pub fn prepare(game: &Path, tools: &Path, work: &Path, out: &Path, progress: &(d
             let source = work.join(format!("{name}.c"));
             let text = match part {
                 Part::Chunk(_, _, functions) => translate::chunk(lifter, functions, &mut Default::default())?,
-                Part::Promoted => crate::promote::file(&image, &map)?,
+                Part::Promoted => crate::promote::file(image, map)?,
                 Part::Glue => format!("#define FGO_GAME_IMAGE_SHA256 \"{}\"\n#include \"module/game_module_glue.c\"\n", map.image_sha256),
             };
             fs::write(&source, registers_apart(text)).map_err(io(&source))?;

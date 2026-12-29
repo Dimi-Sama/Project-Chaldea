@@ -294,7 +294,7 @@ fn image_path(path: &[u8]) -> Result<Vec<u16>, Status> {
 fn output_path(path: Option<&[u8]>, phase: &str, directory: bool) -> Result<Vec<u16>, Status> {
     let base = match std::env::var_os("FGO_OUTPUT_ROOT") {
         Some(root) if !root.is_empty() => root.to_string_lossy().into_owned(),
-        _ => env!("CARGO_MANIFEST_DIR").replace('\\', "/").trim_end_matches("/src/runtime-rs").to_owned(),
+        _ => option_env!("FGO_CHECKOUT").unwrap_or(".").to_owned(),
     };
     let expected = format!("{base}/build/{phase}");
     let shown = path.map_or("(null)".into(), String::from_utf8_lossy);

@@ -27,6 +27,8 @@ impl Place {
         image.resize(1024 * 1024 + 2, 0);
         fs::write(root.join("game/App/ago.exe"), image).unwrap();
         fs::write(root.join("game/App/mode.txt"), mode).unwrap();
+        fs::create_dir_all(root.join("pkg/share/fsr1")).unwrap();
+        fs::write(root.join("pkg/share/fsr1/ffx_fsr1.h"), "").unwrap();
         let layout = Layout::new(&root.join("pkg/bin"), Some(&root.join("pkg/isolated/config/launcher.cfg")));
         let mut cfg = Config::load(&layout).unwrap();
         cfg.image = fgo_launcher::core::config::slashes(&find_image(&root.join("game")).unwrap());
@@ -73,6 +75,8 @@ fn a_session_is_followed_to_its_clean_end() {
         assert!(env.lines().any(|l| l == line), "{line} not in\n{env}");
     }
     assert!(!env.contains("FGO_PORTABLE_PROFILE_DIR") && !env.contains("FGO_DEPTH_OF_FIELD"));
+    // FSR 1 is read from the package, wherever that is
+    assert!(env.lines().any(|l| l.starts_with("FGO_FSR1_DIR=") && l.ends_with("pkg/share/fsr1")), "{env}");
     assert_eq!(launch::last(&cfg).unwrap().outcome, Outcome::Clean);
 }
 
@@ -87,6 +91,18 @@ fn every_kind_of_end_is_told_apart() {
             assert_eq!(ended.detail, "some_import");
         }
     }
+}
+
+#[test]
+fn a_game_whose_place_is_taken_is_started_again() {
+    let (_p, ended, stages, _, _) = play("taken twice", "taken 2", &Settings::default());
+    assert_eq!((ended.outcome, ended.exit_code, stages.last()), (Outcome::Clean, 0, Some(&Stage::HandedOver)));
+    assert_eq!(fs::read_to_string(ended.session.join("starts.txt")).unwrap(), "xxx");
+    // but not for ever
+    let (_p, ended, ..) = play("taken always", "taken 99", &Settings::default());
+    assert_eq!((ended.outcome, ended.exit_code), (Outcome::StartFailed, 5));
+    assert_eq!(fs::read_to_string(ended.session.join("starts.txt")).unwrap(), "xxxxx");
+    assert!(ended.detail.contains("place in memory"));
 }
 
 #[test]

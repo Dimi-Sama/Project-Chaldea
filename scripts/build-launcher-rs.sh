@@ -12,6 +12,9 @@ DEPS="${FGO_DEPS:-$ROOT/build/deps}"
 DEPS=$(cd "$DEPS" && pwd)
 export RUSTUP_HOME="$(W "$DEPS/rust/rustup")" CARGO_HOME="$(W "$DEPS/rust/cargo")" CARGO_TARGET_DIR="$(W "$ROOT/build/launcher-rs")"
 PATH="$DEPS/rust/cargo/bin:$PATH"
+# messages of a crash name source files: without where they are on this computer
+s=$(printf '\037')
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$(W "$ROOT")=.${s}--remap-path-prefix=$CARGO_HOME=cargo${s}--remap-path-prefix=$RUSTUP_HOME=rustup"
 what=${1:-windows}; [ $# -gt 0 ] && shift
 # C++ parts: the recompiler (see build-recomp-rs.sh) and unrar, whose AES code needs the last two flags with clang
 export CXX_x86_64_pc_windows_msvc="C:/Program Files/LLVM/bin/clang-cl.exe" CXXFLAGS_x86_64_pc_windows_msvc="-D_WINDOWS -EHsc -Wno-c++11-narrowing -msse4.1 -maes"
@@ -40,8 +43,7 @@ case $what in
     for l in powrprof shell32; do [ -f "$stubs/lib$l.a" ] || "C:/Program Files/LLVM/bin/llvm-ar.exe" rcs "$(W "$stubs")/lib$l.a"; done
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="C:/Program Files/LLVM/bin/clang.exe"
     # the sysroot path has spaces: the encoded form separates arguments with 0x1f
-    s=$(printf '\037')
-    export CARGO_ENCODED_RUSTFLAGS="-Clink-arg=--target=x86_64-linux-gnu${s}-Clink-arg=--sysroot=$SYSROOT${s}-Clink-arg=-fuse-ld=lld${s}-Clink-arg=-L$(W "$stubs")"
+    export CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS${s}-Clink-arg=--target=x86_64-linux-gnu${s}-Clink-arg=--sysroot=$SYSROOT${s}-Clink-arg=-fuse-ld=lld${s}-Clink-arg=-L$(W "$stubs")"
     cargo build --locked --release --target x86_64-unknown-linux-gnu --bin fgo-launcher-rs --bin fgo-profiles "$@" ;;
   *) echo "usage: build-launcher-rs.sh windows|linux|test"; exit 2 ;;
 esac

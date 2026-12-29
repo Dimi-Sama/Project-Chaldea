@@ -54,7 +54,10 @@ class Flow:
 
     def table(self, site, order):
         """Targets of an indirect jump, row by row, or None. The shape is the compiler's: index check, base of the image,
-        optional byte table, table of RVAs, add, jump."""
+        optional byte table, table of RVAs, add, jump. A jump through memory is a virtual call at the end of a function, also when
+        the function has a table before it."""
+        if self.at(site).op_kind(0) != x.OpKind.REGISTER:
+            return None
         load = byte = None
         todo, seen = [(site, None, None, None, 0)], set()
         while todo:                                    # backwards over every way that leads here

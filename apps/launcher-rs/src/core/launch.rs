@@ -179,14 +179,14 @@ pub fn environment(cfg: &Config, set: &Settings, layout: &Layout, at: &Places) -
     put(set.taa, "FGO_TAA", "native");
     put(set.gpu == "nvidia", "FGO_VK_DEVICE", "NVIDIA");
     put(set.gpu == "intel", "FGO_VK_DEVICE", "Intel");
+    let fsr = clean(&layout.bin.join("../share/fsr1"));
+    put(fsr.join("ffx_fsr1.h").is_file() && std::env::var_os("FGO_FSR1_DIR").is_none(), "FGO_FSR1_DIR", &slashes(&fsr));
     if cfg!(target_os = "linux") {
         put(true, "FGO_RENDER_MODE", if cfg.render_mode.is_empty() { "auto" } else { &cfg.render_mode });
         put(true, "FGO_RENDERER_FALLBACK", "0");
         put(true, "FGO_HOST_WINDOW", "sdl3");
         let work = Path::new(&at.image).parent().and_then(Path::parent).map(slashes).unwrap_or_default();
         put(true, "FGO_WORK_ROOT", &work);
-        let fsr = clean(&layout.bin.join("../share/fsr1"));
-        put(fsr.join("ffx_fsr1.h").is_file() && std::env::var_os("FGO_FSR1_DIR").is_none(), "FGO_FSR1_DIR", &slashes(&fsr));
     } else {
         put(!cfg.render_mode.is_empty(), "FGO_RENDER_MODE", &cfg.render_mode);
     }
@@ -211,8 +211,15 @@ pub fn date(days: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(month <= 2), month as u32, (doy - (153 * mp + 2) / 5 + 1) as u32)
 }
 
+/// The game has a fixed address. Windows places other things by chance, and seldom one is there already: then the runner ends at
+/// once with this code, and a new start finds the place free.
+const PLACE_TAKEN: i32 = 5;
+const STARTS: u32 = 5;
+
 pub struct Session {
     child: Child,
+    command: Command,
+    starts: u32,
     dir: PathBuf,
     sessions: PathBuf,
     started: Instant,
@@ -265,6 +272,8 @@ impl Session {
         let child = command.spawn().map_err(io_error)?;
         Ok(Self {
             child,
+            command,
+            starts: 1,
             dir,
             sessions: at.sessions.into(),
             started: Instant::now(),
@@ -292,6 +301,13 @@ impl Session {
             let exit = self.child.try_wait().ok().flatten();
             self.scan(); /* after the exit check, so the last lines are read */
             if let Some(status) = exit {
+                if status.code() == Some(PLACE_TAKEN) && self.starts < STARTS
+                    && let Ok(child) = self.command.spawn()
+                {
+                    self.child = child;
+                    self.starts += 1;
+                    return None;
+                }
                 let ended = conclude(&self.dir, status.code(), self.running_seen);
                 let _ = remember(&self.sessions, &ended);
                 self.ended = Some(ended);

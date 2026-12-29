@@ -21,15 +21,21 @@ Python 3. The other parts are looked for in `build/deps`, or where `FGO_DEPS` sa
 Then:
 
 ```
-scripts\qa\build-player.cmd -j 8              the runtime, build\player-windows\runtime-diagnostic-boot.exe
+scripts\qa\build-player.cmd -j 8              the runtime and its tests, build\player-windows
 sh scripts/build-recomp-rs.sh                 the recompiler
 sh scripts/build-launcher-rs.sh windows       the launcher
-sh scripts/package-windows-rs.sh <folder>     all of it as the folder that a player gets
 ctest --test-dir build/player-windows -j 8    the tests (some need a Vulkan device)
+sh scripts/build-recomp-rs.sh test --release  the recompiler's tests: a small program goes the whole way
+sh scripts/build-launcher-rs.sh test          the launcher's tests
 ```
 
-Three tests of an old experimental renderer, which the program does not use, are known to fail: `guest_vk_owned_depth_draw`,
-`guest_vk_owned_indexed` and `guest_vk_owned_sync`.
+The folder that a player gets is made from a build that names no directory of your computer:
+
+```
+set FGO_RELEASE=1
+scripts\qa\build-player.cmd -j 8              build\release-windows
+sh scripts/package-windows-rs.sh <folder>
+```
 
 ## Linux
 

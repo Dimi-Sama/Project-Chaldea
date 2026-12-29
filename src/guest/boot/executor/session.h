@@ -42,7 +42,8 @@ typedef struct {
 /* What session.c does: `run`, the game until it ends (the status of fgo_runtime_execute); `report`, state/whole-boot.json, before the
    runtime is destroyed; `summary`, the line on stdout that the scripts read. */
 /* The program: portable gl|vulkan <game> <data> <output>. Its exit code: 0, the game ended by itself and everything was given back;
-   3, stopped before that; 1, something failed; 2, a wrong setting; 4, the Master's slot is in use. */
+   3, stopped before that; 1, something failed; 2, a wrong setting; 4, the Master's slot is in use;
+   5, Windows had put something else at the game's fixed address (by chance, seldom): it is to be started again. */
 typedef struct {
     fgo_status (*run)(const fgo_session_desc *,fgo_session_result *);
     fgo_status (*report)(fgo_runtime *,const fgo_session_end *);

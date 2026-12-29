@@ -1,0 +1,27 @@
+PROJECT CHALDEA (Windows 10 / 11)
+=================================
+
+To play:
+
+  1. Extract this whole folder where you like (not inside the game's folder).
+  2. Double-click   "Project Chaldea.bat"
+  3. The first time, press "Choose the game folder", or "Choose an archive" for a zip, rar or 7z (you can also drop
+     either on the window). Version 11.51 is needed. What you give is only read, never changed.
+     The launcher then recompiles the game for your PC. This takes a few minutes, once, and can be interrupted.
+  4. Press "Play". The first start takes longer than later ones.
+
+The game opens thousands of files when it starts. With the antivirus of Windows this can take most of a minute.
+
+You need a graphics card with Vulkan 1.3 and a recent driver.
+
+Everything that is written is in the folder "isolated", here:
+
+  saves / Masters      isolated\profiles
+  settings             isolated\config
+  session logs         isolated\sessions
+
+To move to another version, copy that folder "isolated" into the new one. The launcher then says "Prepare the game"
+once more if the new version needs it: it uses the copy it already knows.
+
+This is an unofficial fan project. There is no game in this package: you need your own copy. The recompiled game stays
+on your PC; do not give it to others. Licences: the folder "licenses".

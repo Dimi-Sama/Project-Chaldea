@@ -37,6 +37,8 @@ const REFUSED: c_int = 2;
 const FAILED: c_int = 1;
 const STOPPED: c_int = 3;
 const SLOT_IN_USE: c_int = 4;
+#[cfg(windows)]
+const PLACE_TAKEN: c_int = 5;
 const SECOND: u64 = 1_000_000_000;
 const TWELVE_HOURS: u64 = 43_200;
 
@@ -725,6 +727,7 @@ fn session(a: &Arguments, host: &Host) -> Result<c_int, c_int> {
     #[cfg(windows)]
     if !super::program::hold() {
         eprintln!("the game's place in memory is not free");
+        return Err(PLACE_TAKEN);
     }
     graphics_settings();
     let w = Wanted::read(&a.backend)?;
