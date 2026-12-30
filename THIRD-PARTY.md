@@ -55,9 +55,13 @@ Micro Devices, Inc.
 | LLVM / clang, with which the player's PC compiles the game | Apache 2.0 with LLVM exceptions |
 | Microsoft Visual C++ runtime (`msvcp140.dll`, `vcruntime140*.dll`), beside the Windows programs | Microsoft's own terms, as a part of Visual Studio that may be given out |
 | unRAR, for rar archives | its own licence: free to use, but not to make a rar compressor |
+| In the PS5 kit only: parts of PS5_Vulkan, PS5_PayloadSDK (mihawk-99) and of the PS5 payload SDK | GPL, version 3 or later |
+| In the PS5 kit only: Mesa's RADV driver, from PS5_Mesa (mihawk-99) | MIT and others, Mesa's `docs/license.rst` |
+| In the PS5 kit only: zlib | zlib |
 | Rust crates (`Cargo.lock` of each program) | mostly MIT or Apache 2.0 |
 
-The packages that are made hold these texts in `licenses` or `share/licenses`.
+The packages that are made hold these texts in `licenses` or `share/licenses`; `licenses/PS5/SOURCES.txt` of the PS5 kit names the exact
+versions and where their source is.
 
 ## Not in this repository
 

@@ -67,16 +67,17 @@ impl Keyboard {
             actions: (0..4).map(|i| line(wide(i), action_y(rows), 0x1c, c"")).collect(),
         }
     }
+    fn lines(&self) -> impl Iterator<Item = &Line> {
+        [&self.field, &self.count, &self.help].into_iter().chain(&self.tabs).chain(&self.keys).chain(&self.actions)
+    }
     pub fn release(&self, g: &Game) {
-        let lines = [&self.field, &self.count, &self.help].into_iter().chain(&self.tabs).chain(&self.keys).chain(&self.actions);
-        for line in lines {
-            line.release(g);
-        }
+        self.lines().for_each(|line| line.release(g));
     }
     /// Another page is built anew; the rest changes in place.
     pub fn show(this: &mut Option<Self>, g: &Game, content: &Node, v: &View) {
         if let Some(old) = this.take_if(|k| k.page != v.osk_page as usize) {
-            old.release(g);
+            /* the window stays: what is not taken out of it would go on being drawn under the new page */
+            old.lines().for_each(|line| line.remove(g));
         }
         this.get_or_insert_with(|| Self::new(g, content, v)).update(g, v);
     }

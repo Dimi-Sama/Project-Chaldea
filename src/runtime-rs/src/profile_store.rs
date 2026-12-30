@@ -233,7 +233,7 @@ impl Lock {
     #[cfg(unix)]
     fn open(path: &Place) -> Result<File> {
         use std::{fs::TryLockError, os::unix::fs::OpenOptionsExt};
-        const NO_FOLLOW: i32 = if cfg!(target_arch = "aarch64") { 0o100000 } else { 0o400000 };
+        const NO_FOLLOW: i32 = if cfg!(fgo_ps5) { 0x100 } else if cfg!(target_arch = "aarch64") { 0o100000 } else { 0o400000 };
         let failure = |operation: &str, status, e: &std::io::Error| path.failure(operation, status, e);
         let mut how = OpenOptions::new();
         how.read(true).write(true).create(true).truncate(false).mode(0o600).custom_flags(NO_FOLLOW);

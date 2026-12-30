@@ -127,6 +127,7 @@ static void scenario(u64 round) {
     ended += files > 1; for (int i = 0; i < 2; ++i) { fgo_controls_destroy(controls[i]); fgo_input_destroy(input[i]); }
 }
 int main(int argc, char **argv) {
+    _putenv_s("FGO_MENU_PAD", "0"); /* a gamepad in the game's own menus has no C++ version */
     const u64 first = argc > 1 ? strtoull(argv[1], nullptr, 0) : 1, count = argc > 2 ? strtoull(argv[2], nullptr, 0) : 250;
     const fs::path home = fs::absolute(argv[0]).parent_path() / ("layer-compare-test-" + std::to_string(first)); for (int i = 0; i < 2; ++i) folder[i] = (home / (i ? "b" : "a")).generic_string();
     for (u64 n = first; n < first + count && differences < 5; ++n) scenario(n);

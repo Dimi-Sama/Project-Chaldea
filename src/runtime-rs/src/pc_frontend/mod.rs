@@ -240,6 +240,8 @@ struct Frontend {
     /// The game left its start-up mode.
     attract_seen: bool,
     cover: Cover,
+    /// The original selector's state while a session starts.
+    selector: Option<u32>,
     /// When the game's session began behind the panel.
     covered_since: Option<u64>,
     creation: Creation,
@@ -347,6 +349,7 @@ impl Frontend {
             game_mode: 0,
             attract_seen: false,
             cover: Cover::None,
+            selector: None,
             covered_since: None,
             creation: Creation::new(),
             repeat: Repeat::default(),
@@ -413,6 +416,7 @@ impl Frontend {
     fn start(&mut self, id: String, name: String, cover: Cover) {
         (self.playing_id, self.playing_name, self.cover) = (id, cut(name, 96), cover);
         (self.phase, self.dialog, self.covered_since, self.dirty) = (Phase::Starting, None, None, true);
+        self.selector = None;
         self.notice.clear();
     }
     fn play(&mut self, slot: usize) {
@@ -444,7 +448,7 @@ impl Frontend {
     /// Master creation, in a slot already chosen or from the choice of one.
     fn enter_creation(&mut self, slot: Option<usize>, from: From) {
         self.refresh_slots();
-        let mut c = Creation { from, field: true, slot_focus: self.creation.slot_focus, ..Creation::new() };
+        let mut c = Creation { from, field: !self.pad_input, slot_focus: self.creation.slot_focus, ..Creation::new() };
         if let Some(s) = slot.and_then(|i| self.slots.get(i)) {
             (c.slot, c.step) = (slot, Step::Name);
             c.name.insert_text(s.name()); /* an unfinished registration's */
@@ -478,7 +482,7 @@ impl Frontend {
             return self.message("Slot in use", why);
         }
         let slot = slot.map(|_| row);
-        (self.creation.slot, self.creation.step, self.creation.field, self.dirty) = (slot, Step::Name, true, true);
+        (self.creation.slot, self.creation.step, self.creation.field, self.dirty) = (slot, Step::Name, !self.pad_input, true);
     }
     /// The name is written: these rules, then the game's own through the host.
     fn name_done(&mut self) {
@@ -756,6 +760,10 @@ impl Frontend {
         (self.phase, self.dirty) = (Phase::InGame, true);
         self.counters.sessions_started += 1;
     }
+    fn progress(&mut self, selector: Option<u32>) {
+        self.dirty |= selector != self.selector;
+        self.selector = selector;
+    }
     fn session_ready(&mut self, now: u64) {
         if self.phase == Phase::Starting && self.game_running() {
             self.now = now;
@@ -988,7 +996,8 @@ impl Frontend {
                 c.name.step(1);
             }
         }
-        if let Some(to) = self.repeat.step(now, pad.direction(), 120_000_000) {
+        /* what A opened is not moved in by the same press */
+        if let Some(to) = self.repeat.step(now, pad.direction(), 120_000_000).filter(|_| !hit(pad::A)) {
             self.pad_input = true;
             self.navigate(to);
         }

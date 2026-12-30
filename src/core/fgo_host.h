@@ -67,7 +67,15 @@ static inline uint32_t fgo_host_thread_id(void) {
 static inline void fgo_host_yield(void) { sched_yield(); }
 /* a name for this thread in ps/top/perf (at most 15 characters) */
 #ifdef FGO_PS4
+#ifdef FGO_PS5
+#ifdef __cplusplus
+extern "C"
+#endif
+int fgo_ps5_thread_setname(pthread_t, const char *); /* ps5_system.c */
+static inline void fgo_host_name_thread(const char *name) { fgo_ps5_thread_setname(pthread_self(), name); }
+#else
 static inline void fgo_host_name_thread(const char *name) { pthread_set_name_np(pthread_self(), name); }
+#endif
 #else
 static inline void fgo_host_name_thread(const char *name) { prctl(PR_SET_NAME, name, 0, 0, 0); }
 #endif

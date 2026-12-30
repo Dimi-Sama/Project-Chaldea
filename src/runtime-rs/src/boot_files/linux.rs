@@ -4,7 +4,7 @@
 //! - Its own folder keeps the Windows form it knows (the alias).
 use super::{Entry, FileInfo, LIMIT, Mode, Outcome, Use, errno::*, names};
 use std::{
-    ffi::{CString, OsStr, c_char, c_int, c_long, c_void},
+    ffi::{CString, OsStr, c_char, c_int, c_void},
     fs::{self, File, Metadata, OpenOptions},
     io,
     os::{
@@ -17,10 +17,12 @@ use std::{
 };
 
 unsafe extern "C" {
+    #[cfg_attr(fgo_ps5, link_name = "__error")]
     fn __errno_location() -> *mut c_int;
     fn fopen(path: *const c_char, mode: *const c_char) -> *mut c_void;
     fn close(descriptor: c_int) -> c_int;
-    fn syscall(number: c_long, ...) -> c_long;
+    #[cfg(not(fgo_ps5))]
+    fn syscall(number: std::ffi::c_long, ...) -> std::ffi::c_long;
     pub fn fseeko(file: *mut c_void, offset: i64, origin: c_int) -> c_int;
     pub fn ftello(file: *mut c_void) -> i64;
 }
@@ -251,8 +253,14 @@ fn of_errno(error: i32) -> u32 {
         _ => super::ACCESS_DENIED,
     }
 }
+/// The console has one user of these files, and no call that refuses to replace.
+#[cfg(fgo_ps5)]
 fn move_without_replacing(from: &[u8], to: &[u8]) -> Outcome<()> {
-    const RENAMEAT2: c_long = if cfg!(target_arch = "aarch64") { 276 } else { 316 };
+    if exists(to) { Err(EEXIST) } else { fs::rename(os(from), os(to)).map_err(number) }
+}
+#[cfg(not(fgo_ps5))]
+fn move_without_replacing(from: &[u8], to: &[u8]) -> Outcome<()> {
+    const RENAMEAT2: std::ffi::c_long = if cfg!(target_arch = "aarch64") { 276 } else { 316 };
     const HERE: c_int = -100;
     const NO_REPLACE: u32 = 1;
     let (a, b) = (CString::new(from).map_err(|_| EINVAL)?, CString::new(to).map_err(|_| EINVAL)?);

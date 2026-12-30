@@ -37,9 +37,22 @@ with new *restart* settings fails before the game settles, the next start puts t
   below the output resolution — e.g. 853×480 inside 1280×720 on the Steam Deck); the 3D scale; TAA; the game mode.
 * "Advanced telemetry: Off" turns all extra measurement off; the compact counter costs no measurable FPS.
 
+## The game's menus with a controller
+
+Outside battles a gold frame goes from button to button (names of an Xbox / a PlayStation controller):
+
+* **D-pad or left stick**: to the next button that way. **A / Cross** presses it (hold = a long press).
+* **B / Circle**: back: the "Back" arrow, or the cross of a window. It never presses "End Game".
+* **LB, RB / L1, R1**: the pages at the right edge (Terminal, Formation, ...), one up or down; A opens it.
+* **Right stick**, up and down: moves a list.
+* **Cards**: A takes the card, left and right choose the slot, A puts it there, B puts it back.
+
+The frame goes away when you touch the screen or use the mouse, and comes back with the controller. In battle the controller
+is the game's, as before. "Virtual touch pointer: Off" on the Controls page turns this off too.
+
 ## Virtual touch pointer (controller)
 
-The arcade game is made for a touch screen. Without one:
+For everything that the frame does not reach, such as skills in battle:
 
 * **Hold LT (L2)** — a pointer appears; move it with the **right stick**, **A** touches (hold = keep touching, move while
   holding = drag). While LT is held, A does not dash (RB still does); everything else works normally.

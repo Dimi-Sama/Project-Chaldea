@@ -66,6 +66,7 @@ impl Host {
 macro_rules! say { ($host:expr, $($text:tt)*) => { $host.log(format_args!($($text)*)) } }
 
 mod am2d;
+mod home;
 mod keyboard;
 mod paint;
 mod settings;
@@ -77,6 +78,7 @@ use window::{Content, Press, Stage, Window, text};
 
 /* `FGO_VIEW_*` */
 const HIDDEN: i32 = 0;
+const MAIN: i32 = 1;
 const NAMING: i32 = 5;
 const LOOKS: i32 = 6;
 /* `FGO_FRONTEND_*` */
@@ -132,7 +134,8 @@ struct Counts {
 }
 /// What the windows are made of.
 struct Art {
-    sets: [Set; 5],
+    /// `TITLE` only with the main menu that shows it.
+    sets: Vec<Set>,
     since: Option<u32>,
     ready: bool,
     /// The pictures of the buttons have English words in them.
@@ -163,11 +166,13 @@ const WINDOW: usize = 1;
 const MAIN_MENU: usize = 2;
 const GENDER: usize = 3;
 const OPTION: usize = 4;
+const TITLE: usize = 5;
 impl Art {
-    fn new() -> Self {
-        let sets = [c"SEL_CMN", c"KEY_WIN", c"SEL_MAIN_MENU", c"SEL_GENDER", c"GAM_OPTION"];
+    fn new(title: bool) -> Self {
+        let mut sets = vec![c"SEL_CMN", c"KEY_WIN", c"SEL_MAIN_MENU", c"SEL_GENDER", c"GAM_OPTION"];
+        sets.extend(title.then_some(c"ADV_CMN"));
         Self {
-            sets: sets.map(|name| Set { name: name.into(), ..Set::default() }),
+            sets: sets.into_iter().map(|name| Set { name: name.into(), ..Set::default() }).collect(),
             since: None,
             ready: false,
             english: std::env::var_os("FGO_LANGUAGE").is_none_or(|v| v != "ja"),
@@ -185,6 +190,9 @@ impl Art {
     }
     fn option(&self) -> &Set {
         &self.sets[OPTION]
+    }
+    fn title(&self) -> &Set {
+        &self.sets[TITLE]
     }
     fn count(&self, one: impl FnOnce(&mut Counts)) {
         let mut counts = self.counts.get();
@@ -245,10 +253,13 @@ struct Options {
     /// A panel that hides the game's start is drawn by the menu itself.
     own_cover: bool,
     silent: bool,
+    /// The main menu is a list beside the pages, over the game's title picture.
+    home: bool,
     look: settings::Look,
 }
 struct State {
     art: Art,
+    home: home::Home,
     screen: Window,
     dialog: Window,
     view: Box<View>,
@@ -309,9 +320,10 @@ fn no_view() -> Box<View> {
 }
 
 impl State {
-    fn new() -> Self {
+    fn new(home: bool) -> Self {
         Self {
-            art: Art::new(),
+            art: Art::new(home),
+            home: home::Home::default(),
             screen: Window::default(),
             dialog: Window::default(),
             view: no_view(),
@@ -327,7 +339,7 @@ impl State {
     }
     /// The PC's menu.
     fn menu(&mut self, g: &Game, options: &Options, told: &Told) {
-        let Self { art, screen, dialog, view: v, .. } = self;
+        let Self { art, home, screen, dialog, view: v, .. } = self;
         let v = &**v;
         let own_cover = v.covered != 0 && options.own_cover;
         let external = |on: bool| {
@@ -335,23 +347,39 @@ impl State {
             g.host.draw_elsewhere(on);
         };
         if v.screen != HIDDEN && v.native != 0 && !own_cover && g.host.ready() && art.load(g) {
-            if screen.stage.gone() {
-                screen.release(g, art);
-                let under = if options.priority > 2 { options.priority - 2 } else { options.priority };
-                screen.open(g, art, c"pcr_screen", under, Some(&options.background));
-            }
             let asked = v.dialog != 0;
             let rows: Vec<_> = v.row[..v.rows as usize].iter().map(Into::into).collect();
+            let hints = if asked { c"" } else { text(&v.hints) };
+            if options.home {
+                if !home.there() {
+                    home.open(g, art, options.priority.saturating_sub(3));
+                }
+                home.fill(g, (v.screen == MAIN).then_some(&rows), hints, text(&v.notice));
+            }
+            let page = !options.home || v.screen != MAIN;
+            if !page {
+                screen.close(g);
+            } else if screen.stage.gone() {
+                screen.release(g, art);
+                let under = if options.priority > 2 { options.priority - 2 } else { options.priority };
+                if options.home {
+                    screen.open_aside(g, art, c"pcr_screen", under, home::ASIDE);
+                } else {
+                    screen.open(g, art, c"pcr_screen", under, Some(&options.background));
+                }
+            }
             let content = Content {
                 title: text(&v.title),
                 body: text(&v.body),
                 looks: v.screen == LOOKS && rows.len() == 2,
                 rows,
                 buttons: v.button[..v.buttons as usize].iter().map(Into::into).collect(),
-                hints: if asked { c"" } else { text(&v.hints) },
-                notice: text(&v.notice),
+                hints: if options.home { c"" } else { hints },
+                notice: if options.home { c"" } else { text(&v.notice) },
             };
-            screen.fill(g, art, &content);
+            if page {
+                screen.fill(g, art, &content);
+            }
             if v.screen == NAMING {
                 keyboard::Keyboard::show(&mut screen.keyboard, g, &screen.content, v);
             } else {
@@ -385,14 +413,18 @@ impl State {
             // The menu draws this screen itself: the windows go at once.
             dialog.release(g, art);
             screen.release(g, art);
+            home.release(g, art);
         } else {
             dialog.close(g);
             screen.close(g);
+            if screen.stage == Stage::Closed {
+                home.release(g, art);
+            }
         }
         if own_cover && told.external.get() {
             external(false);
         }
-        let closed = [screen.stage, dialog.stage, self.settings.stage, self.question.stage].iter().all(|s| *s == Stage::Closed);
+        let closed = [screen.stage, dialog.stage, self.settings.stage, self.question.stage].iter().all(|s| *s == Stage::Closed) && !home.there();
         // SAFETY: the overlay is there.
         let settings_open = || g.host.overlay().is_some_and(|o| unsafe { settings_menu::fgo_overlay_menu_open(o) } != 0);
         if v.screen == HIDDEN && closed && art.ready && g.host.phase() == Some(IN_GAME) && !settings_open() {
@@ -402,6 +434,14 @@ impl State {
     /// A press on a button or a row of the PC's menu.
     fn hit(&self, g: &Game, [x, y]: Spot) {
         let v = &self.view;
+        if v.screen == MAIN && v.dialog == 0 && self.home.there() {
+            if let Some(i) = self.home.row_at([x, y]) {
+                self.art.count(|n| n.presses += 1);
+                say!(g.host, "portable.pc_ui pointer on row {i} of the main menu ({x:.0},{y:.0}) pass={}", g.pass());
+                g.host.press(0, i);
+            }
+            return;
+        }
         let asked = v.dialog != 0 && self.dialog.stage == Stage::Shown;
         let w = if asked { &self.dialog } else { &self.screen };
         if w.stage != Stage::Shown {
@@ -447,7 +487,7 @@ impl State {
     }
     /// The settings menu, above the PC's menu or the game.
     fn settings(&mut self, g: &Game, look: &settings::Look, pressed: Option<Spot>) {
-        let Self { art, screen, dialog, settings: w, question, .. } = self;
+        let Self { art, home, screen, dialog, settings: w, question, .. } = self;
         let mut shown = None;
         if let Some(overlay) = g.host.overlay() {
             // SAFETY: the overlay is there; the view is filled whole.
@@ -469,6 +509,7 @@ impl State {
                 w.fill(g, art, look, v);
                 // One sees through this window. Every pass: a rebuilt line of the menu under it is hidden too.
                 [&*screen, dialog].iter().for_each(|w| w.show(g, false));
+                home.show(g, false);
                 self.hidden = true;
                 if v.confirm != 0 {
                     if question.stage.gone() {
@@ -508,6 +549,7 @@ impl State {
             w.close(g);
             if std::mem::take(&mut self.hidden) {
                 [&*screen, dialog].iter().for_each(|w| w.show(g, true));
+                home.show(g, true);
             }
             // The next opening is the game's window again.
             if let Some(o) = g.host.overlay() {
@@ -557,6 +599,7 @@ impl State {
         }
         self.dialog.release(g, art);
         self.screen.release(g, art);
+        self.home.release(g, art);
         art.free(g);
         let Counts { built, released, rebuilt, presses } = art.counts.get();
         if built != 0 {
@@ -571,9 +614,11 @@ impl Windows {
             priority: std::env::var("FGO_PC_UI_LAYER").map_or(settings::PRIORITY, |v| whole(&v)),
             own_cover: environment("FGO_PC_UI_COVER").as_deref() == Some("overlay"),
             silent: environment("FGO_PC_UI_SOUND").as_deref() == Some("0"),
+            home: environment("FGO_PC_UI_HOME").as_deref() != Some("0"),
             look: settings::Look::new(),
         };
-        Self { host, mode: Mode::wanted(), options, told: Told::default(), state: RefCell::new(State::new()) }
+        let state = RefCell::new(State::new(options.home));
+        Self { host, mode: Mode::wanted(), options, told: Told::default(), state }
     }
     fn event(&self, cue: u32) {
         if rank(cue) >= rank(self.told.cue.get()) {
@@ -617,7 +662,7 @@ impl Windows {
         }
         state.settings(g, &self.options.look, self.told.press_settings.take());
         state.cue(g, &self.options, self.told.cue.take());
-        self.told.takes.set(state.view.native != 0 && state.screen.stage == Stage::Shown);
+        self.told.takes.set(state.view.native != 0 && (state.screen.stage == Stage::Shown || state.home.there()));
     }
 }
 

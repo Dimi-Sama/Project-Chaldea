@@ -43,6 +43,16 @@ impl Line {
             self.colour = colour;
         }
     }
+    pub fn show(&self, g: &Game, on: bool) {
+        g.show(&self.node, on);
+    }
+    /// Out of a tree that stays.
+    pub fn remove(&self, g: &Game) {
+        g.release(&self.text);
+        g.release(&self.place);
+        g.detach(&self.node);
+        g.release(&self.node);
+    }
     pub fn release(&self, g: &Game) {
         g.release(&self.text);
         g.release(&self.place);

@@ -153,10 +153,11 @@ pub const COLUMNS: usize = 10;
 /// Of the largest page.
 pub const MAX_ROWS: usize = 9;
 pub const PAGES: usize = 4;
-const HIRAGANA: usize = 0;
-const KATAKANA: usize = 1;
-const ACCENTED: usize = 3;
-pub const PAGE_NAMES: [&CStr; PAGES] = [c"\u{3042} Hiragana", c"\u{30a2} Katakana", c"ABC", c"\u{c0}\u{e9}"];
+/* the player's own letters first; Japanese after them */
+const ACCENTED: usize = 1;
+const HIRAGANA: usize = 2;
+const KATAKANA: usize = 3;
+pub const PAGE_NAMES: [&CStr; PAGES] = [c"ABC abc", c"\u{c0} \u{e9} \u{f1}", c"\u{3042} Hiragana", c"\u{30a2} Katakana"];
 /* "_" is an empty cell; the katakana page is the hiragana one shifted by 0x60 */
 #[rustfmt::skip]
 const KANA: &[&str] = &["あいうえおかきくけこ", "さしすせそたちつてと", "なにぬねのはひふへほ", "まみむめもやゆよわを", "らりるれろんー・__",

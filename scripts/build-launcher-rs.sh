@@ -20,7 +20,7 @@ what=${1:-windows}; [ $# -gt 0 ] && shift
 export CXX_x86_64_pc_windows_msvc="C:/Program Files/LLVM/bin/clang-cl.exe" CXXFLAGS_x86_64_pc_windows_msvc="-D_WINDOWS -EHsc -Wno-c++11-narrowing -msse4.1 -maes"
 cd "$ROOT/apps/launcher-rs"
 case $what in
-  windows) cargo build --locked --release --bin fgo-launcher-rs --bin fgo-profiles "$@" ;;
+  windows) cargo build --locked --release --bin fgo-launcher-rs --bin fgo-profiles --bin chaldea-ps5 "$@" ;;
   test)
     cargo test --locked "$@" ;;
   linux)
@@ -44,6 +44,6 @@ case $what in
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="C:/Program Files/LLVM/bin/clang.exe"
     # the sysroot path has spaces: the encoded form separates arguments with 0x1f
     export CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS${s}-Clink-arg=--target=x86_64-linux-gnu${s}-Clink-arg=--sysroot=$SYSROOT${s}-Clink-arg=-fuse-ld=lld${s}-Clink-arg=-L$(W "$stubs")"
-    cargo build --locked --release --target x86_64-unknown-linux-gnu --bin fgo-launcher-rs --bin fgo-profiles "$@" ;;
+    cargo build --locked --release --target x86_64-unknown-linux-gnu --bin fgo-launcher-rs --bin fgo-profiles --bin chaldea-ps5 "$@" ;;
   *) echo "usage: build-launcher-rs.sh windows|linux|test"; exit 2 ;;
 esac

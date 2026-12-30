@@ -965,8 +965,22 @@ fn reveal(path: &std::path::Path) {
     }
 }
 
+/// The pages need a height of 600 points. A small screen that asks for large text (the Steam Deck in Gaming Mode: 800 pixels at 2.13) gets a
+/// smaller scale, or the last entries would be below its edge.
+fn fit(ctx: &Context) {
+    let pixels = ctx.content_rect().height() * ctx.pixels_per_point();
+    let zoom = zoom_for(pixels, ctx.native_pixels_per_point().unwrap_or(1.0));
+    if (zoom - ctx.zoom_factor()).abs() > 0.005 {
+        ctx.set_zoom_factor(zoom);
+    }
+}
+fn zoom_for(pixels: f32, scale: f32) -> f32 {
+    if pixels < 1.0 || scale <= 0.0 { 1.0 } else { (pixels / 600.0 / scale).clamp(0.2, 1.0) }
+}
+
 impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        fit(ctx);
         if self.session.is_none() && self.frozen.is_none() {
             self.pad.enable(true);
         }
@@ -977,5 +991,17 @@ impl eframe::App for App {
     }
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         [0.02, 0.03, 0.07, 1.0]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_small_screen_shows_the_whole_page() {
+        assert_eq!(super::zoom_for(720.0, 1.0), 1.0);
+        assert_eq!(super::zoom_for(1080.0, 1.5), 1.0);
+        /* the Steam Deck in Gaming Mode */
+        assert!((800.0 / (2.13 * super::zoom_for(800.0, 2.13)) - 600.0).abs() < 0.01);
+        assert_eq!(super::zoom_for(0.0, 0.0), 1.0);
     }
 }

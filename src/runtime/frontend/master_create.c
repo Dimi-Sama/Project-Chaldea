@@ -118,7 +118,7 @@ static const char *const latin_rows[] = {
     "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ.-'&", "abcdefghij", "klmnopqrst", "uvwxyz!?,_", "1234567890"};
 static const char *const accented_rows[] = {
     "ÀÁÂÄÃÅÆÇÈÉ", "ÊËÌÍÎÏÑÒÓÔ", "ÖÕØÙÚÛÜÝ__", "àáâäãåæçèé", "êëìíîïñòóô", "öõøùúûüýÿß"};
-static const char *const page_names[FGO_OSK_PAGES] = {"\xe3\x81\x82 Hiragana", "\xe3\x82\xa2 Katakana", "ABC", "\xc3\x80\xc3\xa9"};
+static const char *const page_names[FGO_OSK_PAGES] = {"ABC abc", "\xc3\x80 \xc3\xa9 \xc3\xb1", "\xe3\x81\x82 Hiragana", "\xe3\x82\xa2 Katakana"};
 const char *fgo_osk_page_name(int page) { return page >= 0 && page < FGO_OSK_PAGES ? page_names[page] : ""; }
 int fgo_osk_rows(int page) {
     switch (page) {

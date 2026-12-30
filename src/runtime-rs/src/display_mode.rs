@@ -54,7 +54,9 @@ fn desktop() -> Option<(u32, u32)> {
         SDL_QuitSubSystem(INIT_VIDEO);
         found
     }
-    #[cfg(not(feature = "sdl3"))]
+    #[cfg(fgo_ps5)]
+    return Some((3840, 2160));
+    #[cfg(not(any(feature = "sdl3", fgo_ps5)))]
     None
 }
 

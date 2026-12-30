@@ -208,6 +208,9 @@ pub struct Window {
     since: u32,
     root: Node,
     place: Place,
+    /// Its own, for a window that is not in the middle.
+    aside: Place,
+    beside: bool,
     back_node: Node,
     back: Image,
     pub dimmer_node: Node,
@@ -242,6 +245,12 @@ pub struct Window {
 }
 const LOOKS: [&CStr; 2] = [c"btn_male", c"btn_female"];
 impl Window {
+    /// A page beside the main menu's list, which has the background.
+    pub fn open_aside(&mut self, g: &Game, art: &Art, name: &CStr, priority: u32, x: f32) {
+        self.open(g, art, name, priority, Some(c"none"));
+        self.beside = true;
+        g.place_at(&self.node, &self.aside, x, 0.0);
+    }
     /// `background`: a picture that hides what is behind it; without one, that is dimmed.
     pub fn open(&mut self, g: &Game, art: &Art, name: &CStr, priority: u32, background: Option<&CStr>) {
         g.root(&self.root, name);
@@ -324,6 +333,7 @@ impl Window {
         g.release(&self.title_follow);
         g.release(&self.title_node);
         g.release(&self.image);
+        g.release(&self.aside);
         g.release(&self.node);
         g.release(&self.dimmer);
         g.release(&self.dimmer_node);
@@ -397,7 +407,7 @@ impl Window {
             y += body_height + gap;
         }
         if c.looks {
-            self.rows = LOOKS.into_iter().zip([-300.0, 300.0]).map(|(name, x)| self.look(g, art, name, x, y + 200.0)).collect();
+            self.rows = LOOKS.into_iter().zip(if self.beside { [-215.0, 215.0] } else { [-300.0, 300.0] }).map(|(name, x)| self.look(g, art, name, x, y + 200.0)).collect();
         } else if !c.rows.is_empty() {
             // Before the rows: under their text.
             g.child(&self.content, &self.frame_node, c"btn_sel");
@@ -435,6 +445,10 @@ impl Window {
         let row = Row { y, height: 330.0, state: OFF, ..Row::default() };
         g.child(&self.content, &row.node, name);
         g.place_at(&row.node, &row.place, x, y);
+        if self.beside {
+            /* between the list and the edge of the screen there is less room for the two */
+            g.stretch(&row.place, 0.72, 0.72);
+        }
         g.image(&row.node, &row.image, &art.looks().scene, name, OFF, false);
         row
     }

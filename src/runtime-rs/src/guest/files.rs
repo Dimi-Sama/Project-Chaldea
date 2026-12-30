@@ -15,7 +15,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
 const EINVAL: i32 = 22;
 const EBUSY: i32 = 16;
-const ENAMETOOLONG: i32 = if cfg!(windows) { 38 } else { 36 };
+const ENAMETOOLONG: i32 = if cfg!(windows) { 38 } else if cfg!(fgo_ps5) { 63 } else { 36 };
 /* what MoveFileEx is asked, and its error for a bad name */
 const REPLACE_EXISTING: u32 = 1;
 const WRITE_THROUGH: u32 = 8;

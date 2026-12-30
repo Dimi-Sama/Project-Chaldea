@@ -511,6 +511,15 @@ function(fgo_add_guest_eh_comparison)
     target_compile_definitions(layer_compare PRIVATE _CRT_SECURE_NO_WARNINGS)
     add_test(NAME layer_cxx_rust_comparison COMMAND layer_compare)
     set_tests_properties(layer_cxx_rust_comparison PROPERTIES TIMEOUT 100)
+    # a gamepad's way through the game's menus: its unit tests, without the rest of the runtime
+    cmake_path(GET FGO_CARGO PARENT_PATH rust_bin)
+    set(focus_tests "${CMAKE_BINARY_DIR}/touch_focus_tests${CMAKE_EXECUTABLE_SUFFIX}")
+    add_custom_command(OUTPUT "${focus_tests}"
+      COMMAND "${CMAKE_COMMAND}" -E env "RUSTUP_HOME=${FGO_RUSTUP_HOME}" "CARGO_HOME=${FGO_CARGO_HOME}" "${rust_bin}/rustc${CMAKE_EXECUTABLE_SUFFIX}" --edition 2024 --test tests/touch_focus.rs -o "${focus_tests}"
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" COMMENT "Gamepad menu tests" VERBATIM
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/touch_focus.rs" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime-rs/src/touch_focus.rs" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime-rs/src/guest/places.rs")
+    add_custom_target(touch_focus_tests ALL DEPENDS "${focus_tests}")
+    add_test(NAME touch_focus_contract COMMAND "${focus_tests}")
     add_executable(windows_compare tests/windows_compare.cpp)
     target_include_directories(windows_compare PRIVATE src/guest/boot/executor src/core)
     target_link_libraries(windows_compare PRIVATE fgo_runtime)

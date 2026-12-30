@@ -26,6 +26,7 @@ pub mod locks;
 pub mod menu;
 pub mod memory;
 pub mod patches;
+pub mod places;
 pub mod play;
 pub mod primitives;
 pub mod network;
@@ -56,7 +57,16 @@ pub(crate) fn thread_id() -> u32 {
     }
     GetCurrentThreadId()
 }
-#[cfg(not(windows))]
+/// The console's number of this thread: the kernel's.
+#[cfg(fgo_ps5)]
+pub(crate) fn thread_id() -> u32 {
+    unsafe extern "C" {
+        safe fn pthread_getthreadid_np() -> i32;
+    }
+    thread_local!(static ID: u32 = pthread_getthreadid_np() as u32);
+    ID.with(|id| *id)
+}
+#[cfg(not(any(windows, fgo_ps5)))]
 pub(crate) fn thread_id() -> u32 {
     use std::ffi::c_long;
     unsafe extern "C" {

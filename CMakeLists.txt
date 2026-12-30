@@ -32,6 +32,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android")
   include(cmake/fgo-linux.cmake)
   return()
 endif()
+if(FGO_PS5)
+  # PlayStation 5, homebrew (cmake/ps5-prospero.cmake).
+  include(cmake/fgo-ps5.cmake)
+  return()
+endif()
 if(FGO_PS4)
   # PlayStation 4 (OpenOrbis toolchain, cmake/ps4-openorbis.cmake): cmake/fgo-ps4.cmake.
   include(cmake/fgo-ps4.cmake)

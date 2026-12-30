@@ -86,6 +86,9 @@ void fgo_frontend_game(fgo_frontend *, uint64_t now_ns, uint32_t valid, uint32_t
 /* The host saw the original selector finish (its own state 18: the Terminal follows). A selector covered by the Starting
    panel is shown from now on. The Terminal is part of the selector sub mode, so the sub mode alone cannot tell. */
 void fgo_frontend_session_ready(fgo_frontend *, uint64_t now_ns);
+/* The state of the original selector while a session starts (FGO_FRONTEND_NO_STATE: not known): the Starting panel tells the
+   player from it what the game is doing. */
+void fgo_frontend_progress(fgo_frontend *, uint32_t selector_state);
 /* The host's answer to check_name: FGO_NAME_OK, or FGO_NAME_GAME_WORD / _GAME_CHARACTER / _GAME_BLANK. */
 void fgo_frontend_name_checked(fgo_frontend *, uint64_t now_ns, fgo_name_problem result);
 /* Input while visible: 1 = consumed (the game does not see it). FGO_HOST_TEXT events carry typed characters. */

@@ -17,6 +17,11 @@ path = "src/main.rs"
 name = "fgo-profiles"
 path = "src/profiles.rs"
 
+# The folder for a PlayStation 5; in the PS5 kit only.
+[[bin]]
+name = "chaldea-ps5"
+path = "src/ps5.rs"
+
 # Stand-in for the game in the tests (tests/launch.rs); never packaged.
 [[bin]]
 name = "fgo-stand-in"

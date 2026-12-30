@@ -54,7 +54,16 @@ mod errno {
         pub const ENOTSUP: i32 = 129;
         pub const EOVERFLOW: i32 = 132;
     }
-    #[cfg(unix)]
+    #[cfg(fgo_ps5)]
+    mod differing {
+        pub const ENAMETOOLONG: i32 = 63;
+        pub const ENOSYS: i32 = 78;
+        pub const ENOTEMPTY: i32 = 66;
+        pub const EILSEQ: i32 = 86;
+        pub const ENOTSUP: i32 = 45;
+        pub const EOVERFLOW: i32 = 84;
+    }
+    #[cfg(all(unix, not(fgo_ps5)))]
     mod differing {
         pub const ENAMETOOLONG: i32 = 36;
         pub const ENOSYS: i32 = 38;

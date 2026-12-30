@@ -45,6 +45,7 @@ struct fgo_frontend {
     char cr_problem[240];
     fgo_name_field cr_name;
     int osk_page, osk_row, osk_col;   /* osk_row == fgo_osk_rows(page): the action row, osk_col = its action */
+    uint32_t selector;   /* the original selector's state + 1 while a session starts, 0 = not known */
     int nav_dir; uint64_t nav_next; uint32_t pad_prev; int pad_input; /* last input came from a gamepad */
     /* drawing */
     uint32_t vw, vh; float k; fgo_ui_font f_title, f_head, f_body, f_small;
@@ -142,7 +143,7 @@ static void play_slot(fgo_frontend *f, const fgo_profile_info *s) {
     if (!f->desc.host.play || f->desc.host.play(f->desc.host.user, s->id, why, sizeof why) != FGO_OK) {
         ++f->counters.play_refusals; message(f, "The save could not be opened", why[0] ? why : "The Master's save could not be opened."); refresh_slots(f); return; }
     snprintf(f->playing_id, sizeof f->playing_id, "%s", s->id); slot_name(s, f->playing_name, sizeof f->playing_name);
-    f->phase = FGO_FRONTEND_STARTING; f->start_ns = f->now; f->dialog = DLG_NONE; f->notice[0] = 0; f->dirty = 1;
+    f->phase = FGO_FRONTEND_STARTING; f->selector = 0; f->start_ns = f->now; f->dialog = DLG_NONE; f->notice[0] = 0; f->dirty = 1;
     f->hide_selector = s->state == FGO_PROFILE_REGISTERED; f->session_ns = 0;
 }
 static void create_and_play(fgo_frontend *f) {
@@ -159,7 +160,7 @@ static int slot_creatable(const fgo_profile_info *s) { return s->state == FGO_PR
 static void enter_create(fgo_frontend *f, int preset, int from_load) {
     refresh_slots(f);
     f->screen = SCR_CREATE; f->dialog = DLG_NONE; f->cr_from_load = from_load && preset >= 0 ? 2 : from_load; f->cr_checking = 0; f->cr_problem[0] = 0;
-    fgo_name_clear(&f->cr_name); f->cr_field = 1; f->osk_page = FGO_OSK_HIRAGANA; f->osk_row = 0; f->osk_col = 0;
+    fgo_name_clear(&f->cr_name); f->cr_field = !f->pad_input; f->osk_page = FGO_OSK_LATIN; f->osk_row = 0; f->osk_col = 0;
     f->cr_look = FGO_MASTER_LOOK_MALE; f->cr_button = 0;
     if (preset >= 0 && preset < (int)f->slot_count) {
         const fgo_profile_info *s = &f->slots[preset];
@@ -178,7 +179,7 @@ static void create_back(fgo_frontend *f) {
     f->cr_step = f->cr_step - 1;
 }
 static void create_choose_slot(fgo_frontend *f, int row) {
-    if (row == (int)f->slot_count) { f->cr_slot = -1; f->cr_step = CR_NAME; f->cr_field = 1; f->dirty = 1; return; }
+    if (row == (int)f->slot_count) { f->cr_slot = -1; f->cr_step = CR_NAME; f->cr_field = !f->pad_input; f->dirty = 1; return; }
     if (row < 0 || row >= (int)f->slot_count) return;
     const fgo_profile_info *s = &f->slots[row];
     if (!slot_creatable(s)) {
@@ -186,7 +187,7 @@ static void create_choose_slot(fgo_frontend *f, int row) {
         snprintf(body, sizeof body, s->in_use ? "This save is in use by another game process." :
                  "This slot holds %s. Choose an empty slot or a new one: an existing Master is never overwritten.", name);
         message(f, "Slot in use", body); return; }
-    f->cr_slot = row; f->cr_step = CR_NAME; f->cr_field = 1; f->dirty = 1;
+    f->cr_slot = row; f->cr_step = CR_NAME; f->cr_field = !f->pad_input; f->dirty = 1;
 }
 static void name_problem(fgo_frontend *f, fgo_name_problem p, uint32_t bad) {
     if (p == FGO_NAME_CHARACTER && bad) {
@@ -224,7 +225,7 @@ static void create_master(fgo_frontend *f) {
         refresh_slots(f); return; }
     ++f->counters.masters_created; if (!use[0]) ++f->counters.slots_created;
     snprintf(f->playing_id, sizeof f->playing_id, "%s", use[0] ? use : slot); snprintf(f->playing_name, sizeof f->playing_name, "%s", name);
-    f->phase = FGO_FRONTEND_STARTING; f->start_ns = f->now; f->dialog = DLG_NONE; f->notice[0] = 0; f->dirty = 1;
+    f->phase = FGO_FRONTEND_STARTING; f->selector = 0; f->start_ns = f->now; f->dialog = DLG_NONE; f->notice[0] = 0; f->dirty = 1;
     f->hide_selector = 2; f->session_ns = 0; f->screen = SCR_MAIN;
 }
 /* the next page, on the action row or on a key as before (the pages have different numbers of rows) */
@@ -569,7 +570,7 @@ void fgo_frontend_pad(fgo_frontend *f, uint64_t now, const fgo_gamepad_state *in
     int dir = pad_dir(&pad);
     if (dir != f->nav_dir) { f->nav_dir = dir; f->nav_next = now + 380000000ull; }
     else if (dir && now >= f->nav_next) f->nav_next = now + 120000000ull; else dir = 0;
-    if (dir) { f->pad_input = 1; nav(f, dir); }
+    if (dir && !(pressed & FGO_PAD_A)) { f->pad_input = 1; nav(f, dir); }   /* what A opened is not moved in by the same press */
 }
 
 /* ================================================================ drawing */
@@ -868,6 +869,23 @@ static void draw_dialog(fgo_frontend *f, fgo_ui_canvas *c) {
     int32_t bx = x + w - pad - count * bw - (count - 1) * gap;
     for (int b = 0; b < count; ++b, bx += bw + gap) button(f, c, bx, by, bw, bh, labels[b], NULL, b == f->dialog_focus, 1, HIT_DIALOG, b);
 }
+/* what the game does while a session starts: a step of five */
+static int starting_step(const fgo_frontend *f) {
+    if (!f->attract_seen) return 1;
+    if (f->game_main != 2) return 2;
+    const uint32_t s = f->selector ? f->selector - 1 : 0;
+    return s < 2 ? 3 : s < 8 ? 4 : 5;
+}
+static const char *starting_text(const fgo_frontend *f) {
+    static const char *const text[] = {"Loading the game's data\xe2\x80\xa6", "Opening your save\xe2\x80\xa6", "Reading your Master\xe2\x80\xa6", "Checking your Master\xe2\x80\xa6", "Entering Chaldea\xe2\x80\xa6"};
+    return text[starting_step(f) - 1];
+}
+#define STARTING_NOTE "Your Master's save opens by itself. If a voice asks for a card, there is nothing to do."
+void fgo_frontend_progress(fgo_frontend *f, uint32_t selector_state) {
+    if (!f) return;
+    const uint32_t s = selector_state == FGO_FRONTEND_NO_STATE ? 0 : selector_state + 1;
+    if (f->selector != s) { f->selector = s; f->dirty = 1; }
+}
 static void draw_starting(fgo_frontend *f, fgo_ui_canvas *c) {
     const int32_t bw = S(f, 150), bh = S(f, 40);
     const int32_t w = (int32_t)fminf((float)c->w * 0.6f, 600.0f * f->k), pad = S(f, 24), h = pad * 2 + f->f_head.cell_h + S(f, 14) + 2 * (f->f_body.cell_h + S(f, 4)) + S(f, 14) + bh;
@@ -877,8 +895,8 @@ static void draw_starting(fgo_frontend *f, fgo_ui_canvas *c) {
     char head[200], fitted[200]; snprintf(head, sizeof head, "Starting  \xe2\x80\x94  %s", f->playing_name);
     fgo_ui_text_fit(&f->f_head, head, w - 2 * pad, fitted, sizeof fitted);
     fgo_ui_text(c, &f->f_head, x + pad, y + pad, fitted, GOLD);
-    fgo_ui_text(c, &f->f_body, x + pad, y + pad + f->f_head.cell_h + S(f, 14), f->attract_seen ? "Opening your save in the game\xe2\x80\xa6" : "The game is still loading its data\xe2\x80\xa6", TEXT);
-    fgo_ui_text(c, &f->f_small, x + pad, y + pad + f->f_head.cell_h + S(f, 14) + f->f_body.cell_h + S(f, 8), "Your Master's save opens by itself; no card is needed.", DIM);
+    fgo_ui_text(c, &f->f_body, x + pad, y + pad + f->f_head.cell_h + S(f, 14), starting_text(f), TEXT);
+    fgo_ui_text(c, &f->f_small, x + pad, y + pad + f->f_head.cell_h + S(f, 14) + f->f_body.cell_h + S(f, 8), STARTING_NOTE, DIM);
     button(f, c, x + w - pad - bw, y + h - pad - bh, bw, bh, "Cancel", NULL, 0, f->game_main != 2, HIT_CANCEL_START, 0);
 }
 /* ================================================================ loading screen (fgo_frontend_loading) */
@@ -1066,8 +1084,9 @@ void fgo_frontend_get_view(const fgo_frontend *f, fgo_frontend_view *v) {
     if (f->phase == FGO_FRONTEND_STARTING) {
         v->screen = FGO_VIEW_STARTING; v->covered = f->hide_selector && f->game_main == 2;
         snprintf(v->title, sizeof v->title, "Starting  \xe2\x80\x94  %s", f->playing_name);
-        snprintf(v->body, sizeof v->body, "%s\nYour Master's save opens by itself; no card is needed.",
-                 f->attract_seen ? "Opening your save in the game\xe2\x80\xa6" : "The game is still loading its data\xe2\x80\xa6");
+        { char bar[5 * 4 + 1] = ""; const int step = starting_step(f);
+          for (int i = 0; i < 5; ++i) strcat(bar, i < step ? "\xe2\x96\xa0" : "\xe2\x96\xa1");
+          snprintf(v->body, sizeof v->body, "%s\n\n%s\n\n" STARTING_NOTE, starting_text(f), bar); }
         view_button(&v->button[v->buttons++], "Cancel", FGO_VB_CANCEL, f->game_main != 2, 1);
         return;
     }

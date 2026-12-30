@@ -60,6 +60,8 @@ pub mod shaders;
 #[cfg(feature = "engine")]
 pub mod startup_contract;
 pub mod title_service;
+#[cfg(feature = "engine")]
+pub mod touch_focus;
 pub mod ui_canvas;
 pub mod virtual_lan;
 #[cfg(feature = "engine")]

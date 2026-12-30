@@ -42,13 +42,16 @@ The game is shown with the English translation by scooby.
 3. The launcher checks that it is version 11.51 and recompiles it for your PC. That takes some minutes, once.
 4. Press Play, and choose or create your Master in the game's menu.
 
+On a PS5 that already runs homebrew: [docs/PS5.md](docs/PS5.md) (experimental).
+
 There is no public release yet.
 
 ## What works
 
 - Windows 10 / 11 and Linux x86-64 (tried on a Steam Deck), with Vulkan 1.3.
+- An experimental version for a PS5 that runs homebrew, tried on one console: your PC makes it from your copy ([docs/PS5.md](docs/PS5.md)).
 - Local Masters with their own saves and backups, first summon, Grand Order battles, results.
-- A target of 60 to 180 images per second (the game itself keeps its 60 steps), up to 3840x2160, FSR and DLSS (the launcher downloads DLSS and FSR 4.1 / 3.1 from NVIDIA and AMD when you choose them; FSR 4.1 also on Linux and the Steam Deck), keyboard, mouse and gamepad.
+- A target of 60 to 180 images per second (the game itself keeps its 60 steps), up to 3840x2160, FSR and DLSS (the launcher downloads DLSS and FSR 4.1 / 3.1 from NVIDIA and AMD when you choose them; FSR 4.1 also on Linux and the Steam Deck), keyboard, mouse and gamepad, also in the game's touch menus.
 - The menus in English, with the FGOAC scooby pack, which the launcher gets from its own page.
 
 Not kept yet when you close the game: the QP and materials won in quests. Quests, Master level and cards are kept.  
@@ -75,6 +78,7 @@ See [docs/BUILDING.md](docs/BUILDING.md); how the recompilation works is in [doc
 
 - **Cloud23333** and the Three Colors group, for their work on running the game on a PC.
 - **scooby**, for the English translation, FGOAC scooby. It is not part of this repository.
+- **mihawk-99**, BlackBearReloaded and the PS5 payload SDK's authors: the PS5 version stands on their work.
 - Ghidra (SLEIGH), LLVM, SDL, glslang, ash, AMD FidelityFX and NVIDIA DLSS.
 
 ## Licence

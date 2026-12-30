@@ -35,6 +35,8 @@ struct Cell {
     set: usize,
     name: CString,
     state: u32,
+    /// Its place and its size, when it is not one of the grid.
+    put: Option<[f32; 4]>,
     node: Node,
     place: Place,
     image: Image,
@@ -61,6 +63,9 @@ impl Gallery {
                 continue;
             }
             let state = parts.next().and_then(|n| n.parse().ok()).unwrap_or(PLAIN);
+            /* `:x:y:width:height`, the last two against its own size */
+            let numbers: Vec<f32> = parts.map_while(|n| n.parse().ok()).collect();
+            let put = <[f32; 4]>::try_from(numbers).ok();
             let (set, name) = (CString::new(set).unwrap_or_default(), CString::new(name).unwrap_or_default());
             let known = self.sets.iter().position(|s| s.name.as_c_str() == set.as_c_str());
             if known.is_none() && self.sets.len() == MOST_SETS {
@@ -72,7 +77,7 @@ impl Gallery {
             });
             let (node, place, image) = <_>::default();
             let (label_node, label_place, label) = <_>::default();
-            self.cells.push(Cell { set, name, state, node, place, image, label_node, label_place, label });
+            self.cells.push(Cell { set, name, state, put, node, place, image, label_node, label_place, label });
         }
     }
     /// `menu`: the PC's menu is there to be covered.
@@ -110,6 +115,11 @@ impl Gallery {
             g.child(&self.root, &c.node, &c.name);
             g.place_at(&c.node, &c.place, 240.0 + (i % 4) as f32 * 480.0, 140.0 + (i / 4) as f32 * 240.0);
             g.image(&c.node, &c.image, &set.scene, &c.name, c.state, true);
+            if let Some([x, y, wide, high]) = c.put {
+                g.move_to(&c.place, x, y);
+                g.stretch(&c.place, wide, high);
+                continue;
+            }
             g.child(&c.node, &c.label_node, c"label");
             g.place_at(&c.label_node, &c.label_place, 0.0, 70.0);
             let label = format!("{} {}/{}", set.name.to_string_lossy(), c.name.to_string_lossy(), c.state);

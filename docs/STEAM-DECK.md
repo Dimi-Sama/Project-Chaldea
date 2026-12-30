@@ -1,6 +1,6 @@
 # Steam Deck
 
-It runs as a native Linux program, without Proton. Tried in Desktop Mode; Gaming Mode was not tried yet.
+It runs as a native Linux program, without Proton. Tried in Desktop Mode and in Gaming Mode.
 
 1. In Desktop Mode, unpack the archive and start `fgo-steamdeck.sh`. Everything it writes stays in `isolated/` beside it.
 2. Give the launcher your game. The Deck recompiles it once.

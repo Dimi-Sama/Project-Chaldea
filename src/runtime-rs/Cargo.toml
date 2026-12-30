@@ -14,6 +14,7 @@ crate-type = ["staticlib", "rlib"]
 [features]
 engine = ["dep:ash"] # the runtime over the renderer's core (src/core), and the Vulkan renderer
 sdl3 = []   # gamepads, sound and the desktop's size through SDL3
+ps5 = []    # the console: libScePad, libSceAudioOut and its screen instead of SDL3
 
 [profile.release]
 lto = true
@@ -22,6 +23,7 @@ panic = "abort"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fgo_ps5)'] } # build for the console (scripts/ps5)
 
 [dependencies]
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] } # the game's tables (card_master.rs)

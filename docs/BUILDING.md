@@ -49,6 +49,22 @@ sh scripts/build-launcher-rs.sh linux         the launcher
 sh scripts/linux/package.sh                   the archive that a player gets
 ```
 
+## The PS5 kit
+
+It holds the PS5 program without the game; the player's PC adds that ([PS5.md](PS5.md), `apps/recomp-rs/src/console.rs`). You need the
+Windows build above, Ubuntu (below Windows is enough) with LLVM 18, and there PS5_Vulkan, PS5_Mesa, PS5_PayloadSDK and PS5_VulkanTemplate
+by mihawk-99 side by side, at the versions in `scripts/package-ps5.sh`. In PS5_Vulkan run `tools/setup-native-dependencies.sh`,
+`tools/build-radv.sh release` and `tools/rebuild-libc.sh`; in PS5_VulkanTemplate `ps5/tools/setup-sdk.sh`. Put the SDK's `target` folder
+in `build/ps5kit/ps5-payload-sdk`, and a glslang built with `cmake/ps5-prospero.cmake` in `build/ps5kit/glslang`. Then:
+
+```
+sh scripts/ps5/build-rust.sh                  the Rust part (Rust stable with rust-src, PS5_RUSTUP_HOME)
+sh scripts/ps5/build.sh                       the C and C++ part
+scripts/ps5/kit.sh <PS5_Vulkan> <SDK> <kit>   in Ubuntu: everything linked but the game
+sh scripts/ps5/tool.sh <PS5_Vulkan>/tooling/native <zlib source> <kit>/ps5-native-tool.exe
+sh scripts/package-ps5.sh <kit> <folder>      the kit that a player gets
+```
+
 ## Paths of one PC
 
 `scripts/qa/local.cmd` and `scripts/qa/local.sh` are not in Git. If they are there, the scripts read them: `FGO_DEPS`, and

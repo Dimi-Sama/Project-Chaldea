@@ -477,22 +477,24 @@ mod system {
         fn pthread_attr_setstacksize(a: *mut Attributes, bytes: usize) -> c_int;
         fn pthread_attr_destroy(a: *mut Attributes) -> c_int;
         fn pthread_create(thread: *mut usize, a: *const Attributes, start: unsafe extern "C" fn(*mut c_void) -> *mut c_void, argument: *mut c_void) -> c_int;
+        #[cfg_attr(fgo_ps5, link_name = "fgo_ps5_timedjoin")]
         fn pthread_timedjoin_np(thread: usize, result: *mut *mut c_void, until: *const Time) -> c_int;
         fn clock_gettime(clock: c_int, out: *mut Time) -> c_int;
         fn sysconf(name: c_int) -> c_long;
         safe fn getpriority(which: c_int, who: u32) -> c_int;
         safe fn setpriority(which: c_int, who: u32, nice: c_int) -> c_int;
+        #[cfg_attr(fgo_ps5, link_name = "__error")]
         fn __errno_location() -> *mut c_int;
         #[cfg(feature = "sdl3")]
         safe fn SDL_SetLinuxThreadPriority(thread: i64, nice: c_int) -> bool;
     }
     const CLOCK_REALTIME: c_int = 0;
-    const PROCESSORS: c_int = 83;
+    const PROCESSORS: c_int = if cfg!(fgo_ps5) { 57 } else { 83 };
     const PRIO_PROCESS: c_int = 0;
     const EPERM: i32 = 1;
     const ESRCH: i32 = 3;
     const EACCES: i32 = 13;
-    const ETIMEDOUT: c_int = 110;
+    const ETIMEDOUT: c_int = if cfg!(fgo_ps5) { 60 } else { 110 };
     const INVALID_PARAMETER: u32 = 87;
     /// Windows' `MAXIMUM_PROCESSORS`: asks without changing, and what a thread has first.
     const NO_PROCESSOR: u32 = 64;
@@ -614,6 +616,10 @@ mod system {
             };
             if thread == 0 {
                 return (0, INVALID_PARAMETER);
+            }
+            /* the console has no nice values: accepted and left as it is */
+            if cfg!(fgo_ps5) {
+                return (1, 0);
             }
             let before = nice_of(thread);
             let first = set_nice(thread, nice);

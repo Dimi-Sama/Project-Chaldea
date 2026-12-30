@@ -108,6 +108,7 @@ template <class F> static bool same(const char *what, u64 round, F call) {
 static void set(const char *name, std::initializer_list<const char *> values, u32 often) { _putenv_s(name, one_in(often) ? values.begin()[below((u32)values.size())] : ""); }
 static void scenario(u64 round) {
     state = round * 0x9e3779b97f4a7c15ull | 1; for (int i = 0; i < 4; ++i) any(); seed = below(1u << 30); pass_number = 1000 + below(1000); now_ns = 1000000000 + below(1000000000); ready = one_in(2); has_layers = !one_in(3); loads_at = one_in(8) ? ~0u - 10 : pass_number + below(40); ends = one_in(6) ? 1000000 : 1 + below(12); lost_places = one_in(4) ? 5 : 1000000;
+    _putenv_s("FGO_PC_UI_HOME", "0"); /* the main menu over the title picture has no C++ version */
     const u32 kind = round % 12; _putenv_s("FGO_PC_UI", kind == 1 ? "gallery" : kind == 2 ? "poc" : kind == 3 ? "overlay" : kind == 4 ? "am2d" : ""); set("FGO_PC_UI_GALLERY", {"KEY_WIN:btn_ok:4;KEY_WIN:btn_no;x;:a:1;A:b:2;B:c:3;C:d:4;D:e:5;A:f:6", "KEY_WIN:win:2;"}, 2); set("FGO_LANGUAGE", {"ja", "en"}, 3); set("FGO_PC_UI_COVER", {"overlay", "x"}, 3); set("FGO_PC_UI_SOUND", {"0", "1"}, 4); set("FGO_PC_UI_LAYER", {"0x31", "2", "40"}, 4);
     set("FGO_PC_UI_SET_PM", {"0.7"}, 5); set("FGO_PC_UI_SET_FRAME", {"2.5"}, 5); set("FGO_PC_UI_SET_FRAME_Y", {"1.25"}, 5); set("FGO_PC_UI_SET_LFLAGS", {"0x10024", "65"}, 5);
 #ifdef _WIN32

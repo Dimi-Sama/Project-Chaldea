@@ -94,7 +94,7 @@ fn other_bytes_than_the_right_ones_are_never_kept() {
 fn a_server_that_sends_too_much_is_refused() {
     let place = Place::new("much");
     let mut more = bytes();
-    more.extend([0; 5_000_000]);
+    more.resize(more.len() + 5_000_000, 0);
     let set = set(&serve(more, 0).0, &bytes());
     assert!(set.download(&place.2, &|_, _| {}).is_err());
     assert_eq!(set.ready(&place.2), None);

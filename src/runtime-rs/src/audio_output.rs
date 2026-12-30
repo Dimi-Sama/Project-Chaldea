@@ -251,6 +251,8 @@ enum Player {
     Wasapi(#[allow(dead_code)] wasapi::Player),
     #[cfg(feature = "sdl3")]
     Sdl(sdl::Player),
+    #[cfg(fgo_ps5)]
+    Console(Option<JoinHandle<()>>),
 }
 impl Player {
     fn open(shared: &Arc<Shared>, sdl: bool) -> Result<Self, Status> {
@@ -268,6 +270,9 @@ impl Player {
             return wasapi::Player::open(shared).map(Self::Wasapi).ok_or(Status::Unavailable);
         }
         let _ = sdl;
+        #[cfg(fgo_ps5)]
+        return console::open(shared).map(|t| Self::Console(Some(t))).ok_or(Status::Unavailable);
+        #[cfg(not(fgo_ps5))]
         Err(Status::Unavailable)
     }
 }
@@ -372,11 +377,93 @@ impl Drop for Output {
         {
             let _ = thread.join();
         }
+        #[cfg(fgo_ps5)]
+        if let Some(Player::Console(thread)) = &mut self.player
+            && let Some(thread) = thread.take()
+        {
+            let _ = thread.join();
+        }
         self.player = None; /* no callback runs after this */
         let mut q = self.shared.queue();
         let frames = q.stats.capture_frames as u32;
         if let Some(mut c) = q.capture.take() {
             let _ = wav_header(&mut c.file, self.shared.desc.source.sample_rate, frames);
+        }
+    }
+}
+
+/// The console's main output: 48 kHz, 256 frames at a time, and the call waits while the ones before play.
+#[cfg(fgo_ps5)]
+mod console {
+    use super::*;
+    use std::ffi::c_int;
+
+    const RATE: u32 = 48000;
+    const FRAMES: usize = 256;
+    unsafe extern "C" {
+        fn sceAudioOutInit() -> c_int;
+        fn sceAudioOutOpen(user: c_int, kind: c_int, index: c_int, frames: u32, rate: u32, format: u32) -> c_int;
+        fn sceAudioOutOutput(port: c_int, samples: *const Stereo) -> c_int;
+        fn sceAudioOutClose(port: c_int) -> c_int;
+    }
+    pub fn open(shared: &Arc<Shared>) -> Option<JoinHandle<()>> {
+        // SAFETY: plain calls: the system's user, the main output, signed 16-bit stereo. An answer that it was begun before is good.
+        let port = unsafe {
+            sceAudioOutInit();
+            sceAudioOutOpen(0xff, 0, 0, FRAMES as u32, RATE, 1)
+        };
+        if port <= 0 {
+            eprintln!("portable.audio console output refused: {port:#x}");
+            return None;
+        }
+        let period = shared.desc.period_frames as usize;
+        {
+            let mut q = shared.queue();
+            (q.stats.device_open, q.stats.device_channels, q.stats.device_sample_rate, q.stats.device_buffer_frames) = (1, 2, RATE, FRAMES as u32);
+            q.set_target((4 * period).max(1536usize.next_multiple_of(period.max(1))));
+        }
+        let own = Arc::clone(shared);
+        thread::Builder::new().name("fgo-audio".into()).spawn(move || play(&own, port)).ok()
+    }
+    /// The game's rate becomes the console's by a straight line between two samples.
+    fn play(shared: &Shared, port: c_int) {
+        let step = f64::from(shared.desc.source.sample_rate) / f64::from(RATE);
+        let (mut at, mut last, mut next) = (1.0, [0i16; 2], [0i16; 2]);
+        let mut source: Vec<Stereo> = Vec::with_capacity(2 * FRAMES);
+        while !shared.stop.load(SeqCst) {
+            let mut out = [[0i16; 2]; FRAMES];
+            if shared.started.load(SeqCst) {
+                let need = (at + step * (FRAMES - 1) as f64) as usize;
+                source.clear();
+                {
+                    let mut q = shared.queue();
+                    let n = q.take(need, |part| source.extend_from_slice(part));
+                    q.missing((need - n) as u64);
+                }
+                source.resize(need, [0; 2]);
+                let mut from = source.iter();
+                for to in &mut out {
+                    while at >= 1.0 {
+                        (last, next) = (next, from.next().copied().unwrap_or_default());
+                        at -= 1.0;
+                    }
+                    *to = [0, 1].map(|c| (f64::from(last[c]) + (f64::from(next[c]) - f64::from(last[c])) * at) as i16);
+                    at += step;
+                }
+            } else {
+                (at, last, next) = (1.0, [0; 2], [0; 2]);
+            }
+            // SAFETY: our port and as many frames as it was opened with.
+            if unsafe { sceAudioOutOutput(port, out.as_ptr()) } < 0 {
+                shared.error();
+                thread::sleep(Duration::from_millis(5));
+            }
+            shared.request_if_room();
+        }
+        // SAFETY: the end of the last sound, then of the port, which only this thread uses.
+        unsafe {
+            sceAudioOutOutput(port, std::ptr::null());
+            sceAudioOutClose(port);
         }
     }
 }

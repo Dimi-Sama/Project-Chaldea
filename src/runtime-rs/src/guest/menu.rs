@@ -190,10 +190,18 @@ impl Menu {
         // SAFETY: the same.
         unsafe { view::fgo_frontend_game(front, now, mode.is_some().into(), main, sub) };
         let covered = || mode.is_some() && main == 2 && phase() == STARTING;
-        /* the game's selector is through (18): what it covers can be seen */
-        // SAFETY: see `Host`.
-        let selector = Some(unsafe { (host.selector)() }).filter(|at| *at != 0);
-        let selected = covered() && selector.and_then(|at| host.get32(at + 0x20)) == Some(18);
+        /* what the game's selector covers can be seen when it is through (18), and as soon as Mash welcomes a new Master (7,
+        with the registration at its state 4 or later): before that there is only the arcade's card reader */
+        let mut selected = false;
+        if covered() {
+            // SAFETY: see `Host`.
+            let selector = Some(unsafe { (host.selector)() }).filter(|at| *at != 0).and_then(|at| host.get32(at + 0x20));
+            // SAFETY: as in `load`.
+            unsafe { view::fgo_frontend_progress(front, selector.unwrap_or(NO_STATE)) };
+            // SAFETY: see `Host`.
+            let registration = unsafe { *host.card_entry };
+            selected = selector == Some(18) || selector == Some(7) && registration != 0 && host.get32(registration + 0x80).is_some_and(|state| state >= 4);
+        }
         let bare = *self.bare.get_or_init(|| std::env::var_os("FGO_PC_FRONTEND_COVER").is_some_and(|v| v == "0"));
         if selected || bare && covered() {
             // SAFETY: as in `load`.

@@ -60,7 +60,7 @@ const char *fgo_name_problem_text(fgo_name_problem);
 
 /* The on-screen keyboard: pages of 10 columns. A cell is a code point, or 0 for an empty cell. */
 enum { FGO_OSK_COLUMNS = 10, FGO_OSK_MAX_ROWS = 9 };
-typedef enum { FGO_OSK_HIRAGANA = 0, FGO_OSK_KATAKANA, FGO_OSK_LATIN, FGO_OSK_ACCENTED, FGO_OSK_PAGES } fgo_osk_page;
+typedef enum { FGO_OSK_LATIN = 0, FGO_OSK_ACCENTED, FGO_OSK_HIRAGANA, FGO_OSK_KATAKANA, FGO_OSK_PAGES } fgo_osk_page;
 const char *fgo_osk_page_name(int page);
 int fgo_osk_rows(int page);
 uint32_t fgo_osk_cell(int page, int row, int column);

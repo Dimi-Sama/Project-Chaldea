@@ -66,7 +66,15 @@ fn symbol(path: PathBuf) -> Result<*mut c_void, String> {
         Ok(GetProcAddress(library, OPEN.as_ptr()))
     }
 }
-#[cfg(not(windows))]
+/// The console loads no libraries: the translated game is linked into the program.
+#[cfg(fgo_ps5)]
+fn symbol(_: PathBuf) -> Result<*mut c_void, String> {
+    unsafe extern "C" {
+        fn fgo_game_module_open(host: *const c_void) -> *const GameModule;
+    }
+    Ok(fgo_game_module_open as Open as *mut c_void)
+}
+#[cfg(not(any(windows, fgo_ps5)))]
 fn symbol(path: PathBuf) -> Result<*mut c_void, String> {
     use std::{
         ffi::{CString, c_int},

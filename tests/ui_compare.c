@@ -41,7 +41,7 @@ ALSO_C(fgo_overlay_menu_external) ALSO_C(fgo_overlay_set_layers_available) ALSO_
 ALSO_C(fgo_overlay_describe) ALSO_C(fgo_drs_mode_name) ALSO_C(fgo_drs_mode_parse) ALSO_C(fgo_drs_reason_name) ALSO_C(fgo_drs_config_for)
 ALSO_C(fgo_drs_init) ALSO_C(fgo_drs_reset_history) ALSO_C(fgo_drs_step) ALSO_C(fgo_frontend_name_checked) ALSO_C(fgo_frontend_create)
 ALSO_C(fgo_frontend_destroy) ALSO_C(fgo_frontend_get_phase) ALSO_C(fgo_frontend_visible) ALSO_C(fgo_frontend_wants_start)
-ALSO_C(fgo_frontend_get_counters) ALSO_C(fgo_frontend_session_ready) ALSO_C(fgo_frontend_game) ALSO_C(fgo_frontend_key) ALSO_C(fgo_frontend_pointer)
+ALSO_C(fgo_frontend_get_counters) ALSO_C(fgo_frontend_session_ready) ALSO_C(fgo_frontend_progress) ALSO_C(fgo_frontend_game) ALSO_C(fgo_frontend_key) ALSO_C(fgo_frontend_pointer)
 ALSO_C(fgo_frontend_pad_sync) ALSO_C(fgo_frontend_pad) ALSO_C(fgo_frontend_loading) ALSO_C(fgo_frontend_is_loading) ALSO_C(fgo_frontend_game_started)
 ALSO_C(fgo_frontend_present_bar) ALSO_C(fgo_frontend_set_settings_available) ALSO_C(fgo_frontend_get_view) ALSO_C(fgo_frontend_view_pointer)
 ALSO_C(fgo_frontend_set_external) ALSO_C(fgo_frontend_external) ALSO_C(fgo_frontend_present) ALSO_C(fgo_frontend_describe)
@@ -336,7 +336,7 @@ static void menu(int first, int rounds, unsigned long long *reached) {
             case 8: case 9: case 10: { const fgo_pointer_event e = {rnd(4) ? 1 : 1 + rnd(4), (uint16_t)rnd(rnd(2) ? 65536 : 40000), (uint16_t)rnd(65536)}; SAME(c_fgo_frontend_pointer(a, now, &e) == fgo_frontend_pointer(b, now, &e)); break; }
             case 11: case 12: case 13: { const int target = (int)rnd(8) - 1, index = target == 3 ? (int)rnd(95) - 1 : (int)rnd(9) - 1; c_fgo_frontend_view_pointer(a, now, target, index); fgo_frontend_view_pointer(b, now, target, index); break; }
             case 14: { if (rnd(3) == 0) { mode = rnd(12) ? 1 + rnd(2) : rnd(8); sub = rnd(4) ? 7 : rnd(10); } const uint32_t valid = rnd(10) != 0; c_fgo_frontend_game(a, now, valid, mode, sub); fgo_frontend_game(b, now, valid, mode, sub); break; }
-            case 15: if (!rnd(3)) { c_fgo_frontend_session_ready(a, now); fgo_frontend_session_ready(b, now); } else { c_fgo_frontend_name_checked(a, now, (fgo_name_problem)name_answer); fgo_frontend_name_checked(b, now, (fgo_name_problem)name_answer); } break;
+            case 15: { const uint32_t p = rnd(4) ? rnd(20) : FGO_FRONTEND_NO_STATE; c_fgo_frontend_progress(a, p); fgo_frontend_progress(b, p); } if (!rnd(3)) { c_fgo_frontend_session_ready(a, now); fgo_frontend_session_ready(b, now); } else { c_fgo_frontend_name_checked(a, now, (fgo_name_problem)name_answer); fgo_frontend_name_checked(b, now, (fgo_name_problem)name_answer); } break;
             case 16: if (!rnd(5)) { const int on = !rnd(3); const uint32_t state = rnd(5) ? rnd(15) : FGO_FRONTEND_NO_STATE; c_fgo_frontend_loading(a, on, state); fgo_frontend_loading(b, on, state); } else if (!rnd(12)) some_slots(); else if (!rnd(30)) { const int on = (int)rnd(2); c_fgo_frontend_set_external(a, on); fgo_frontend_set_external(b, on); } else if (!rnd(60)) { c_fgo_frontend_set_settings_available(a, 0); fgo_frontend_set_settings_available(b, 0); }
                 else if (!rnd(9)) { const fgo_gamepad_state p = some_pad(); c_fgo_frontend_pad_sync(a, &p); fgo_frontend_pad_sync(b, &p); } break;
             default: { const fgo_gamepad_state p = some_pad(); c_fgo_frontend_pad(a, now, &p); fgo_frontend_pad(b, now, &p); } }

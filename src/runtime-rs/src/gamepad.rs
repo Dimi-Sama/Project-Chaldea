@@ -120,6 +120,21 @@ impl Gamepad {
         #[cfg(not(windows))]
         Err(Status::Unavailable)
     }
+    /// The console's own (`src/platform/ps4/gamepad_ps4.c`).
+    #[cfg(fgo_ps5)]
+    fn best() -> Self {
+        unsafe extern "C" {
+            fn fgo_gamepad_create_ps4(out: *mut *mut Gamepad) -> Status;
+        }
+        let mut made = std::ptr::null_mut();
+        // SAFETY: a place for the answer, which `fgo_gamepad_create_impl` made as a box.
+        match unsafe { fgo_gamepad_create_ps4(&mut made) } {
+            // SAFETY: as above.
+            Status::Ok => unsafe { *Box::from_raw(made) },
+            _ => Self::none(),
+        }
+    }
+    #[cfg(not(fgo_ps5))]
     fn best() -> Self {
         Self::sdl3().or_else(|_| Self::xinput()).unwrap_or_else(|_| Self::none())
     }

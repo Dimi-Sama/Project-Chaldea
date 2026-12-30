@@ -450,7 +450,7 @@ extern "C" BOOL SetProcessAffinityMask(HANDLE process, DWORD_PTR mask) {
     if (process != GetCurrentProcess() || !mask) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
 #ifdef FGO_PS4
     SetLastError(ERROR_NOT_SUPPORTED); return FALSE; /* no process-wide affinity on Orbis */
-#endif
+#else
     cpu_set_t set; CPU_ZERO(&set); for (int i = 0; i < 64; ++i) if (mask >> i & 1) CPU_SET(i, &set);
     /* every thread of the process (Windows' process affinity), and the threads created later inherit it */
     BOOL ok = TRUE;
@@ -460,6 +460,7 @@ extern "C" BOOL SetProcessAffinityMask(HANDLE process, DWORD_PTR mask) {
     } else ok = sched_setaffinity(0, sizeof set, &set) == 0;
     if (!ok) SetLastError(ERROR_INVALID_PARAMETER);
     return ok;
+#endif
 }
 extern "C" BOOL SetProcessInformation(HANDLE, PROCESS_INFORMATION_CLASS, LPVOID, DWORD) { SetLastError(ERROR_NOT_SUPPORTED); return FALSE; } /* power throttling: no Linux counterpart */
 
@@ -532,6 +533,11 @@ static std::atomic<bool> veh_installed{false};
    fields mc_onstack, rdi, rsi, rdx, rcx, r8, r9, rax, rbx, rbp, r10..r15, then trapno/fs/gs, addr, flags/es/ds, err,
    rip, cs, rflags, rsp, ss). The toolchain's headers describe Linux's layout, so the offsets are spelled out here. Signal
    numbers are FreeBSD's (SIGBUS 10; the headers say 7). */
+#ifdef FGO_PS5
+#define FGO_CONTEXT 64 /* the console's own part of ucontext_t comes first */
+#else
+#define FGO_CONTEXT 16
+#endif
 struct BsdMcontext {
     int64_t onstack, rdi, rsi, rdx, rcx, r8, r9, rax, rbx, rbp, r10, r11, r12, r13, r14, r15;
     uint32_t trapno; uint16_t fs, gs; int64_t addr; uint32_t flags; uint16_t es, ds; int64_t err, rip, cs, rflags, rsp, ss;
@@ -540,7 +546,7 @@ static_assert(offsetof(BsdMcontext, rip) == 160 && offsetof(BsdMcontext, rsp) ==
 enum { BSD_SIGILL = 4, BSD_SIGFPE = 8, BSD_SIGBUS = 10, BSD_SIGSEGV = 11, BSD_SA_SIGINFO = 0x40, BSD_SA_NODEFER = 0x10,
        BSD_FPE_INTDIV = 2, BSD_ILL_PRVOPC = 5 };
 static void veh_signal(int sig, siginfo_t *info, void *raw) {
-    BsdMcontext *m = (BsdMcontext *)((char *)raw + 16);
+    BsdMcontext *m = (BsdMcontext *)((char *)raw + FGO_CONTEXT);
     EXCEPTION_RECORD rec{}; CONTEXT ctx{};
     ctx.Rax = m->rax; ctx.Rcx = m->rcx; ctx.Rdx = m->rdx; ctx.Rbx = m->rbx; ctx.Rsp = m->rsp; ctx.Rbp = m->rbp;
     ctx.Rsi = m->rsi; ctx.Rdi = m->rdi; ctx.R8 = m->r8; ctx.R9 = m->r9; ctx.R10 = m->r10; ctx.R11 = m->r11;
@@ -644,7 +650,13 @@ extern "C" PVOID AddVectoredExceptionHandler(ULONG first, PVECTORED_EXCEPTION_HA
     { std::lock_guard<std::mutex> l(veh_lock); if (first) veh_list.insert(veh_list.begin(), handler); else veh_list.push_back(handler); }
     if (!veh_installed.exchange(true)) {
 #ifdef FGO_PS4
-        struct sigaction sa{}; sa.__sa_handler.__sa_sigaction = veh_signal; sigemptyset(&sa.sa_mask); /* the header's sa_sigaction macro names a missing member */
+        struct sigaction sa{};
+#ifdef FGO_PS5
+        sa.sa_sigaction = veh_signal;
+#else
+        sa.__sa_handler.__sa_sigaction = veh_signal;
+#endif
+        sigemptyset(&sa.sa_mask); /* the header's sa_sigaction macro names a missing member */
 #else
         struct sigaction sa{}; sa.sa_sigaction = veh_signal; sigemptyset(&sa.sa_mask);
 #endif

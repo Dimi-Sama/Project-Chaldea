@@ -2,6 +2,8 @@
 //! `src/runtime/overlay/overlay.h`). The owner's callbacks run after each call, once the overlay is no longer borrowed, so
 //! that they may call it back.
 use crate::{
+    guest::places::{Place, SCREEN},
+    touch_focus::{Asked, Finger, Focus},
     drs_controller::{mode_name, reason_name},
     engine::{Cue, FOCUS_GAINED, FOCUS_LOST, HostEvent, KEY_DOWN, Layer, POINTER_DOWN, POINTER_MOVE, POINTER_RESET, POINTER_UP, Picture, Pointer, Temporal},
     game_input::{Bindings, Direction, Pad, Repeat, key, key_name, pad},
@@ -274,6 +276,18 @@ pub struct Overlay {
     pad_input: bool,
 
     pointer_mode: bool,
+    /// The finger on the console's touch pad, whether its press is the touch, and how long the pointer stays.
+    #[cfg(fgo_ps5)]
+    finger: Option<(u8, [f32; 2])>,
+    #[cfg(fgo_ps5)]
+    clicked: bool,
+    #[cfg(fgo_ps5)]
+    shown: f32,
+    /// The buttons of the game's menus, for a gamepad.
+    focus: Focus,
+    ways: Repeat,
+    ring_of: [i32; 2],
+    frame: Picture,
     touch_down: bool,
     real_down: bool,
     touch: [f32; 2],
@@ -754,6 +768,7 @@ impl Overlay {
         }
         self.events.push(Event::ReleaseInput);
         (self.touch_down, self.pointer_mode, self.real_down) = (false, false, false);
+        _ = self.focus.stop();
     }
 
     /* ---- input: true when the overlay used it ---- */
@@ -828,7 +843,10 @@ impl Overlay {
     fn pointer(&mut self, e: Pointer) -> bool {
         if !self.open {
             match e.kind {
-                POINTER_DOWN => self.real_down = true,
+                POINTER_DOWN => {
+                    self.real_down = true;
+                    self.focus.shown = false; /* the player has a finger, or a mouse */
+                }
                 POINTER_UP | POINTER_RESET => self.real_down = false,
                 _ => {}
             }
@@ -936,6 +954,18 @@ impl Overlay {
             return Some(*pad);
         }
         let mut game = *pad;
+        #[cfg(fgo_ps5)]
+        if self.touch_pad(dt) {
+            /* in the menus a button takes over from the finger at once, and the frame is back */
+            let buttons = self.focus.ready() && pressed != 0 && !self.clicked;
+            if !buttons {
+                self.let_go();
+                self.focus.shown = false;
+                self.suppress &= !pad::A;
+                return Some(game);
+            }
+            self.shown = 0.0;
+        }
         if pressed & pad::BACK != 0 && self.edit[Key::TouchToggleBack] != 0 && !self.back_bound {
             self.pointer_mode = !self.pointer_mode;
             if !self.pointer_mode {
@@ -947,9 +977,15 @@ impl Overlay {
         }
         let hold = self.edit[Key::TouchHoldLt] != 0 && !self.trigger_bound && trigger;
         if !self.pointer_mode && !hold {
+            if self.focus.ready() && !self.real_down {
+                self.pad_in_places(pad, pressed, dt);
+                self.counters.pad_frames_held_back += 1;
+                return Some(Pad { connected: pad.connected, ..Pad::default() });
+            }
             self.end_touch(pad);
             return Some(game);
         }
+        self.let_go();
         let dead = self.edit[Key::TouchDeadzone] as f32 / 100.0;
         let mut by = [0.0; 2];
         if self.pointer_mode {
@@ -991,6 +1027,105 @@ impl Overlay {
             self.counters.touch_moves += 1;
         }
         (!self.pointer_mode).then_some(game)
+    }
+    /// The console's touch pad as that of a laptop: a finger moves the pointer, a press on the pad touches. True while it does.
+    #[cfg(fgo_ps5)]
+    fn touch_pad(&mut self, dt: f32) -> bool {
+        /// `fgo_ps4_touch`
+        #[repr(C)]
+        #[derive(Default)]
+        struct Touch {
+            fingers: u32,
+            click: u32,
+            x: [u16; 2],
+            y: [u16; 2],
+            id: [u8; 2],
+        }
+        unsafe extern "C" {
+            fn fgo_gamepad_ps4_touch(out: *mut Touch) -> i32;
+        }
+        let mut t = Touch::default();
+        // SAFETY: room for the answer.
+        if unsafe { fgo_gamepad_ps4_touch(&mut t) } == 0 {
+            return false;
+        }
+        let finger = (t.fingers != 0).then(|| (t.id[0], [f32::from(t.x[0]), f32::from(t.y[0])]));
+        let old = self.touch;
+        if let (Some((id, now)), Some((same, before))) = (finger, self.finger)
+            && id == same
+        {
+            /* 1920 steps over the pad's width; the speed setting counts here as well */
+            let speed = (0.6 + 0.2 * self.edit[Key::TouchSpeed] as f32) / 1920.0;
+            let aspect = if self.view.contains(&0) { 16.0 / 9.0 } else { self.view[0] as f32 / self.view[1] as f32 };
+            self.touch = [(old[0] + (now[0] - before[0]) * speed).clamp(0.0, 1.0), (old[1] + (now[1] - before[1]) * speed * aspect).clamp(0.0, 1.0)];
+        }
+        self.finger = finger;
+        let click = t.click != 0;
+        if self.touch != old || click {
+            self.shown = 3.0;
+        } else if finger.is_none() {
+            self.shown = (self.shown - dt).max(0.0);
+        }
+        if click && !self.touch_down && !self.real_down {
+            self.send_touch(POINTER_DOWN);
+            (self.touch_down, self.clicked) = (true, true);
+            self.counters.touch_taps += 1;
+        } else if !click && self.clicked {
+            self.send_touch(POINTER_UP);
+            (self.touch_down, self.clicked) = (false, false);
+        } else if self.touch_down && self.touch != old {
+            self.send_touch(POINTER_MOVE);
+            self.counters.touch_moves += 1;
+        }
+        self.shown > 0.0
+    }
+    #[cfg(fgo_ps5)]
+    fn pointer_shown(&self) -> bool {
+        self.shown > 0.0
+    }
+    #[cfg(not(fgo_ps5))]
+    fn pointer_shown(&self) -> bool {
+        false
+    }
+    /// The menus of the game: from button to button.
+    fn pad_in_places(&mut self, pad: &Pad, pressed: u32, dt: f32) {
+        self.end_touch(&Pad::default());
+        let stick = pad.right_y;
+        let ask = Asked {
+            way: self.ways.step(self.now, pad.direction(), 130_000_000),
+            press: pressed & pad::A != 0,
+            held: pad.buttons & pad::A != 0,
+            back: pressed & pad::B != 0,
+            side: i32::from(pressed & pad::RIGHT_SHOULDER != 0) - i32::from(pressed & pad::LEFT_SHOULDER != 0),
+            scroll: if stick.abs() > 0.3 { stick } else { 0.0 },
+            seconds: dt,
+        };
+        let finger = self.focus.step(ask);
+        self.follow(finger);
+    }
+    fn let_go(&mut self) {
+        let finger = self.focus.stop();
+        self.follow(finger);
+    }
+    fn follow(&mut self, finger: Option<Finger>) {
+        let Some(finger) = finger else { return };
+        let (kind, [x, y]) = match finger {
+            Finger::Down(at) => (POINTER_DOWN, at),
+            Finger::Move(at) => (POINTER_MOVE, at),
+            Finger::Up(at) => (POINTER_UP, at),
+        };
+        self.touch = [(x / SCREEN[0]).clamp(0.0, 1.0), (y / SCREEN[1]).clamp(0.0, 1.0)];
+        self.counters.touch_taps += u64::from(kind == POINTER_DOWN);
+        self.counters.touch_moves += u64::from(kind == POINTER_MOVE);
+        self.send_touch(kind);
+    }
+    /// The gamepad goes from button to button here: the places are wanted.
+    pub fn wants_places(&self) -> bool {
+        self.pad_ns != 0 && self.edit[Key::TouchEnabled] != 0 && !self.no_layers
+    }
+    /// Where the game's menus can be touched now; None outside them.
+    pub fn set_places(&mut self, places: Option<&[Place]>) {
+        self.focus.see(places);
     }
     fn end_touch(&mut self, pad: &Pad) {
         if self.touch_down {
@@ -1161,6 +1296,28 @@ impl Overlay {
         }
         self.cursor_pressed = Some(pressed);
     }
+    /// A gold frame around the button that the gamepad is on; under it the finger, while it carries a card.
+    fn draw_focus(&mut self, view: [u32; 2], layers: &mut Vec<Layer>) {
+        let Some([x0, y0, x1, y1]) = self.focus.frame() else { return };
+        let k = self.k;
+        let edge = 7.0 * k;
+        let by = [view[0] as f32 / SCREEN[0], view[1] as f32 / SCREEN[1]];
+        let size = [((x1 - x0) * by[0] + 2.0 * edge) as i32, ((y1 - y0) * by[1] + 2.0 * edge) as i32];
+        if std::mem::replace(&mut self.ring_of, size) != size {
+            let mut c = self.frame.start(size[0], size[1]);
+            let all = c.all();
+            c.frame(all, 12.0 * k, 7.0 * k, col([20, 22, 36, 220]));
+            c.frame(all, 12.0 * k, 5.0 * k, col([255, 208, 90, 255]));
+        }
+        layers.extend(self.frame.at((x0 * by[0] - edge) as i32, (y0 * by[1] - edge) as i32));
+        if let Some([x, y]) = self.focus.carried() {
+            if self.cursor_pressed != Some(true) {
+                self.draw_cursor(true);
+            }
+            let half = self.cursor.w / 2;
+            layers.extend(self.cursor.at((x * by[0]) as i32 - half, (y * by[1]) as i32 - half));
+        }
+    }
     fn draw_toast(&mut self) {
         let (font, k) = (&self.font, self.k);
         let pad = (10.0 * k) as i32;
@@ -1251,12 +1408,15 @@ impl Overlay {
             layers.extend(self.menu.at(l.x, l.y));
         }
         let hold = self.pad_before & pad::LEFT_TRIGGER != 0 && self.edit[Key::TouchHoldLt] != 0 && !self.trigger_bound;
-        if !self.open && self.edit[Key::TouchEnabled] != 0 && (self.pointer_mode || hold) {
+        if !self.open && self.edit[Key::TouchEnabled] != 0 && (self.pointer_mode || hold || self.pointer_shown()) {
             if self.cursor_pressed != Some(self.touch_down) {
                 self.draw_cursor(self.touch_down);
             }
             let at = |i: usize| (self.touch[i] * (view[i] - 1) as f32) as i32 - self.cursor.w / 2;
             layers.extend(self.cursor.at(at(0), at(1)));
+        }
+        if !self.open && !self.pointer_mode && !hold && self.edit[Key::TouchEnabled] != 0 {
+            self.draw_focus(view, &mut layers);
         }
         if self.no_layers {
             layers.clear();
@@ -1600,6 +1760,16 @@ pub(crate) mod ffi {
             no_layers: false,
             pad_input: false,
             pointer_mode: false,
+            #[cfg(fgo_ps5)]
+            finger: None,
+            #[cfg(fgo_ps5)]
+            clicked: false,
+            #[cfg(fgo_ps5)]
+            shown: 0.0,
+            focus: Focus::default(),
+            ways: Repeat::default(),
+            ring_of: [0; 2],
+            frame: Picture::default(),
             touch_down: false,
             real_down: false,
             touch: [0.5; 2],

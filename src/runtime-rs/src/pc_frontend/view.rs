@@ -253,7 +253,9 @@ impl View {
             self.screen = 8;
             self.covered = (f.cover != Cover::None && f.game_running()).into();
             put(&mut self.title, f.starting_title());
-            put(&mut self.body, format!("{}\nYour Master's save opens by itself; no card is needed.", f.starting_text()));
+            let (step, steps) = (f.starting_step() + 1, draw::STARTING.len());
+            let bar = "■".repeat(step) + &"□".repeat(steps - step);
+            put(&mut self.body, format!("{}\n\n{bar}\n\n{}", f.starting_text(), draw::STARTING_NOTE));
             return self.button("Cancel", Button::Cancel, !f.game_running(), true);
         }
         /* what is behind a dialog shows no focus */
@@ -527,6 +529,13 @@ pub unsafe extern "C" fn fgo_frontend_game(f: *mut Shared, now_ns: u64, valid: u
 pub unsafe extern "C" fn fgo_frontend_session_ready(f: *mut Shared, now_ns: u64) {
     // SAFETY: the caller's promise.
     unsafe { with(f, |f| f.session_ready(now_ns)) };
+}
+/// # Safety
+/// See `fgo_frontend_create`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fgo_frontend_progress(f: *mut Shared, selector_state: u32) {
+    // SAFETY: the caller's promise.
+    unsafe { with(f, |f| f.progress((selector_state != u32::MAX).then_some(selector_state))) };
 }
 /// # Safety
 /// See `fgo_frontend_create`.

@@ -4,6 +4,7 @@
 //! The overlay calls back while it handles an event: no borrow of the state is held over a call to it.
 use super::{
     controls::{Controls, ffi as controls},
+    places::{Place, Reader},
     scale::{Choice, Now},
 };
 use crate::{
@@ -98,6 +99,17 @@ impl Host {
         let mut bytes = [0; 4];
         if unsafe { (self.read)(at, bytes.as_mut_ptr().cast(), 4) } != 0 { u32::from_le_bytes(bytes) } else { 0 }
     }
+    /// Where the game can be touched now.
+    fn places(&self) -> Vec<Place> {
+        let checked = |at: u64, to: &mut [u8]| unsafe { (self.read)(at, to.as_mut_ptr().cast(), to.len() as u32) } != 0;
+        // SAFETY: only for the nodes of a table of the game, whose owner was read and known by its class; the game's main
+        // thread, which is this one, is the only one that changes it, and the game's memory is this process's.
+        let quick = |at: u64, to: &mut [u8]| {
+            unsafe { std::ptr::copy_nonoverlapping(at as *const u8, to.as_mut_ptr(), to.len()) };
+            true
+        };
+        Reader(&checked, &quick).all()
+    }
     fn mode(&self) -> Option<[u32; 2]> {
         let mut mode = [0; 2];
         unsafe { (self.mode)(&mut mode) != 0 }.then_some(mode)
@@ -160,7 +172,11 @@ fn platform() -> &'static CStr {
 fn platform() -> &'static CStr {
     c"Android (ARM64)"
 }
-#[cfg(not(any(windows, target_os = "android")))]
+#[cfg(fgo_ps5)]
+fn platform() -> &'static CStr {
+    c"PlayStation 5"
+}
+#[cfg(not(any(windows, target_os = "android", fgo_ps5)))]
 fn platform() -> &'static CStr {
     let product = std::fs::read("/sys/class/dmi/id/product_name").unwrap_or_default();
     match () {
@@ -187,6 +203,8 @@ pub struct Layer {
     last_end: Cell<u64>,
     /// The settings of this session are accepted.
     confirmed: Cell<bool>,
+    /// A gamepad goes from button to button in the game's menus (not with `FGO_MENU_PAD=0`).
+    menu_pad: bool,
     /// Seconds between two lines of statistics, and when the next one is due.
     every: f64,
     next_ns: Cell<u64>,
@@ -215,6 +233,7 @@ impl Layer {
             measure: Cell::new(false),
             last_end: Cell::new(0),
             confirmed: Cell::new(false),
+            menu_pad: std::env::var_os("FGO_MENU_PAD").is_none_or(|v| v != "0"),
             every: statistics.map_or(0.0, |v| seconds(&v.to_string_lossy())),
             next_ns: Cell::new(0),
             volume: Cell::new(100),
@@ -350,9 +369,43 @@ impl Layer {
             self.host.report(&format!("[perf] t={} present={} {text}", unsafe { (self.host.date)() }, s.render_passes));
         }
     }
+    /// For the study of a screen (`FGO_PLACES_LOG=1`): where it can be touched, each time that changes.
+    fn tell_places(&self) {
+        thread_local!(static LAST: std::cell::RefCell<(bool, u64, Vec<String>)> =
+            std::cell::RefCell::new((std::env::var_os("FGO_PLACES_LOG").is_some(), 0, Vec::new())));
+        LAST.with_borrow_mut(|(on, next, last)| {
+            let now = self.host.presents();
+            if !*on || now < *next {
+                return;
+            }
+            *next = now + 30;
+            let from = std::time::Instant::now();
+            let places = self.host.places();
+            let took = from.elapsed().as_micros();
+            let new: Vec<String> = places.iter().map(|p| format!("{:?}", (p.kind, p.layer, p.corners.map(|c| c as i32), p.id, &p.name))).collect();
+            if new != *last {
+                say!(self.host, "portable.places present={now} mode={:?} count={} took={took}us", self.host.mode(), new.len());
+                new.iter().for_each(|line| say!(self.host, "portable.place {line}"));
+                *last = new;
+            }
+        });
+    }
+    /// The buttons of the game's menus, for a gamepad: ten times a second, outside battles.
+    fn show_places(&self, overlay: *mut Overlay) {
+        const MENUS: u32 = 2;
+        const BATTLE: u32 = 8;
+        let host = &self.host;
+        // SAFETY (both): the overlay is there, and no other borrow of it.
+        if !self.menu_pad || !unsafe { (*overlay).wants_places() } || host.presents() % 6 != 0 {
+            return;
+        }
+        let places = host.mode().filter(|[main, sub]| *main == MENUS && *sub != BATTLE).map(|_| host.places());
+        unsafe { (*overlay).set_places(places.as_deref()) };
+    }
     /// Before an image.
     fn present(&self, begin: u64, frequency: u64) {
         let host = &self.host;
+        self.tell_places();
         if host.overlay().is_some() || host.frontend().is_some() {
             // SAFETY: the host's controls.
             unsafe { controls::fgo_controls_script(host.controls) };
@@ -372,6 +425,7 @@ impl Layer {
         if host.frontend().is_some() {
             self.draw_menu(stats.now_ns, frame.as_mut_ptr());
         }
+        self.show_places(overlay);
         self.tell(overlay, &stats);
         if !self.layers.get() {
             return;

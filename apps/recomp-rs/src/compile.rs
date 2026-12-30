@@ -47,10 +47,12 @@ const FLAGS: &[&str] = &["-std=c11", "-O2", "-w", "-DNDEBUG", "-DFGO_LIFT_LOCAL_
 fn for_windows() -> bool {
     cfg!(windows) && std::env::var_os("FGO_RECOMP_LINUX").is_none()
 }
-fn host_flags() -> &'static [&'static str] {
-    if for_windows() { &["--target=x86_64-pc-windows-msvc"] } else { &["--target=x86_64-linux-gnu", "-fPIC", "-fvisibility=hidden"] }
+/// The compiled parts of the Linux library also fit a PlayStation 5 (console.rs): the same calls, and nothing of the system in them.
+fn host_flags(windows: bool) -> &'static [&'static str] {
+    if windows { &["--target=x86_64-pc-windows-msvc"] } else { &["--target=x86_64-linux-gnu", "-fPIC", "-fvisibility=hidden"] }
 }
 
+const V3: &[&str] = &["-march=x86-64-v3"];
 /// The library is only for this computer, so it may use what its processor has. Fused operations stay off (FLAGS): they would
 /// change the game's results.
 fn processor() -> &'static [&'static str] {
@@ -63,7 +65,7 @@ fn processor() -> &'static [&'static str] {
         && is_x86_feature_detected!("lzcnt")
         && is_x86_feature_detected!("movbe")
     {
-        return &["-march=x86-64-v3"];
+        return V3;
     }
     &[]
 }
@@ -138,6 +140,9 @@ pub const CANCELLED: &str = "cancelled";
 
 /// Changes whenever a prepared library no longer fits this program.
 pub fn build_id() -> String {
+    build_id_for(for_windows(), processor())
+}
+fn build_id_for(windows: bool, processor: &[&str]) -> String {
     let mut c = Context::new(&SHA256);
     c.update(env!("CARGO_PKG_VERSION").as_bytes());
     c.update(GAME_MAP);
@@ -146,7 +151,7 @@ pub fn build_id() -> String {
         c.update(text.replace('\r', "").as_bytes());
     }
     c.update(registers_apart("void f(cpu_t *s);\nvoid f(cpu_t *s) {".into()).as_bytes());
-    FLAGS.iter().chain(ALL_USES).chain(host_flags()).chain(processor()).for_each(|f| c.update(f.as_bytes()));
+    FLAGS.iter().chain(ALL_USES).chain(host_flags(windows)).chain(processor).for_each(|f| c.update(f.as_bytes()));
     match profile() {
         Profile::Battle => c.update(BATTLE),
         Profile::None => {}
@@ -160,11 +165,11 @@ pub fn game_map() -> Result<Map> {
     Map::load(GAME_MAP)
 }
 
-fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
+pub(crate) fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
     move |e| format!("{}: {e}", path.display())
 }
 
-fn command(program: &Path) -> Command {
+pub(crate) fn command(program: &Path) -> Command {
     let mut c = Command::new(program);
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -177,7 +182,7 @@ fn command(program: &Path) -> Command {
 }
 
 /// Runs a tool to its end, or stops it when the player cancels.
-fn run(mut c: Command, cancel: &AtomicBool) -> Result<()> {
+pub(crate) fn run(mut c: Command, cancel: &AtomicBool) -> Result<()> {
     let name = c.get_program().to_string_lossy().into_owned();
     let mut child: Child = c.spawn().map_err(|e| format!("{name}: {e}"))?;
     let mut pipe = child.stderr.take().expect("stderr is piped");
@@ -261,11 +266,57 @@ pub fn prepare(game: &Path, tools: &Path, work: &Path, out: &Path, progress: &(d
 
 /// `prepare` for any program and its map.
 pub fn make(image: &Image, map: &Map, tools: &Path, work: &Path, out: &Path, progress: &(dyn Fn(Step) + Sync), cancel: &AtomicBool) -> Result<()> {
-    let (clang, linker, support) = (tools.join(COMPILER), tools.join(linker()), tools.join(support()));
-    for tool in [&clang, &linker, &support] {
+    let (linker, support) = (tools.join(linker()), tools.join(support()));
+    for tool in [&tools.join(COMPILER), &linker, &support] {
         if !tool.is_file() {
             return Err(format!("missing: {}", tool.display()));
         }
+    }
+    let objects = objects(image, map, tools, work, for_windows(), processor(), progress, cancel)?;
+
+    progress(Step::Linking);
+    if profile() == Profile::Count {
+        return Err("the parts that count are made: link them with the compiler's counting library (scripts/recomp/profile.sh)".into());
+    }
+    let list = listed(&objects, work)?;
+    let parent = out.parent().ok_or("no output directory")?;
+    fs::create_dir_all(parent).map_err(io(parent))?;
+    let made = work.join(LIBRARY);
+    let mut c = command(&linker);
+    if for_windows() {
+        c.args(["/nologo", "/dll", "/noentry", "/nodefaultlib", "/machine:x64", "/Brepro", "/noimplib"]).arg(joined("/out:", &made)).arg(joined("@", &list)).arg(&support);
+    } else {
+        c.args(["-shared", "--no-undefined", "-z", "noexecstack", "--gc-sections", "--eh-frame-hdr"]).arg("-o").arg(&made).arg(joined("@", &list)).arg(&support);
+    }
+    run(c, cancel)?;
+    // beside the final name first: the work directory may be on another disk
+    let part = out.with_extension("part");
+    fs::copy(&made, &part).map_err(io(&part))?;
+    fs::rename(&part, out).map_err(io(out))?;
+    /* FGO_RECOMP_KEEP: for those who measure or link again */
+    if std::env::var_os("FGO_RECOMP_KEEP").is_none() {
+        let _ = fs::remove_dir_all(work);
+    }
+    Ok(())
+}
+
+/// The parts for a PlayStation 5, whose processor is known.
+pub(crate) fn console_objects(image: &Image, map: &Map, tools: &Path, work: &Path, progress: &(dyn Fn(Step) + Sync), cancel: &AtomicBool) -> Result<Vec<PathBuf>> {
+    objects(image, map, tools, work, false, V3, progress, cancel)
+}
+/// The names of `objects` in a file, for a linker.
+pub(crate) fn listed(objects: &[PathBuf], work: &Path) -> Result<PathBuf> {
+    let list = work.join("objects.txt");
+    let quoted: String = objects.iter().map(|o| format!("\"{}\"\n", o.display().to_string().replace('\\', "/"))).collect();
+    fs::write(&list, quoted).map_err(io(&list))?;
+    Ok(list)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn objects(image: &Image, map: &Map, tools: &Path, work: &Path, windows: bool, processor: &'static [&'static str], progress: &(dyn Fn(Step) + Sync), cancel: &AtomicBool) -> Result<Vec<PathBuf>> {
+    let clang = tools.join(COMPILER);
+    if !clang.is_file() {
+        return Err(format!("missing: {}", clang.display()));
     }
     let include = work.join("include");
     for (name, text) in HEADERS {
@@ -286,7 +337,7 @@ pub fn make(image: &Image, map: &Map, tools: &Path, work: &Path, out: &Path, pro
     let mut parts: Vec<Part> = map.sets.iter().flat_map(|s| s.chunks.iter().enumerate().map(|(i, c)| Part::Chunk(&s.name, i, c))).collect();
     parts.push(Part::Promoted);
     parts.push(Part::Glue);
-    let (total, done, id) = (parts.len(), AtomicUsize::new(0), build_id());
+    let (total, done, id) = (parts.len(), AtomicUsize::new(0), build_id_for(windows, processor));
     progress(Step::Compiling { done: 0, total });
     let objects = Mutex::new(Vec::new());
     let start = || crate::lift::Lifter::new(image, map);
@@ -310,7 +361,7 @@ pub fn make(image: &Image, map: &Map, tools: &Path, work: &Path, out: &Path, pro
             fs::write(&source, registers_apart(text)).map_err(io(&source))?;
             let part = work.join(format!("{name}.part.o"));
             let mut c = command(&clang);
-            c.args(host_flags()).args(FLAGS).args(ALL_USES).args(processor()).args(&laid_out);
+            c.args(host_flags(windows)).args(FLAGS).args(ALL_USES).args(processor).args(&laid_out);
             for dir in ["module/include", "executor", ""] {
                 c.arg("-I").arg(include.join(dir));
             }
@@ -324,32 +375,7 @@ pub fn make(image: &Image, map: &Map, tools: &Path, work: &Path, out: &Path, pro
         Ok(())
     })?;
 
-    progress(Step::Linking);
-    if profile() == Profile::Count {
-        return Err("the parts that count are made: link them with the compiler's counting library (scripts/recomp/profile.sh)".into());
-    }
-    let mut objects: Vec<PathBuf> = objects.into_inner().unwrap();
+    let mut objects = objects.into_inner().unwrap();
     objects.sort();
-    let list = work.join("objects.txt");
-    let quoted: String = objects.iter().map(|o| format!("\"{}\"\n", o.display().to_string().replace('\\', "/"))).collect();
-    fs::write(&list, quoted).map_err(io(&list))?;
-    let parent = out.parent().ok_or("no output directory")?;
-    fs::create_dir_all(parent).map_err(io(parent))?;
-    let made = work.join(LIBRARY);
-    let mut c = command(&linker);
-    if for_windows() {
-        c.args(["/nologo", "/dll", "/noentry", "/nodefaultlib", "/machine:x64", "/Brepro", "/noimplib"]).arg(joined("/out:", &made)).arg(joined("@", &list)).arg(&support);
-    } else {
-        c.args(["-shared", "--no-undefined", "-z", "noexecstack", "--gc-sections", "--eh-frame-hdr"]).arg("-o").arg(&made).arg(joined("@", &list)).arg(&support);
-    }
-    run(c, cancel)?;
-    // beside the final name first: the work directory may be on another disk
-    let part = out.with_extension("part");
-    fs::copy(&made, &part).map_err(io(&part))?;
-    fs::rename(&part, out).map_err(io(out))?;
-    /* FGO_RECOMP_KEEP: for those who measure or link again */
-    if std::env::var_os("FGO_RECOMP_KEEP").is_none() {
-        let _ = fs::remove_dir_all(work);
-    }
-    Ok(())
+    Ok(objects)
 }

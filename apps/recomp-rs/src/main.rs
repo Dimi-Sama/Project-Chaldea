@@ -2,6 +2,7 @@
 //!   fgo-recomp map <ago.exe> <checked translation dir> <out.map>   make the map from an existing translation
 //!   fgo-recomp check <ago.exe> <map> <checked translation dir>     translate and compare byte for byte
 //!   fgo-recomp build <ago.exe> <tools dir> <work dir> <out>        what the launcher does
+//!   fgo-recomp ps5 <ago.exe> <tools dir> <kit dir> <work dir> <out>   the same for a PlayStation 5 (console.rs)
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -174,23 +175,27 @@ fn check_rest(exe: &str, map: &str, dir: &str) -> Result<()> {
     if bad > 0 { Err("the generated files differ".into()) } else { Ok(()) }
 }
 
+fn timed(make: impl FnOnce(&(dyn Fn(fgo_recomp::compile::Step) + Sync)) -> Result<()>) -> Result<()> {
+    let begun = std::time::Instant::now();
+    let r = make(&|s| match s {
+        fgo_recomp::compile::Step::Compiling { done, total } if done % 20 != 0 && done != total => {}
+        s => println!("{:6.1} s  {s:?}", begun.elapsed().as_secs_f32()),
+    });
+    println!("{:6.1} s  {}", begun.elapsed().as_secs_f32(), fgo_recomp::compile::build_id());
+    r
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
         ["map", exe, dir, out] => make(exe, dir, out),
         ["check", exe, map, dir] => check(exe, map, dir).and_then(|()| check_rest(exe, map, dir)),
-        ["build", exe, tools, work, out] => {
-            let begun = std::time::Instant::now();
-            let show = |s| match s {
-                fgo_recomp::compile::Step::Compiling { done, total } if done % 20 != 0 && done != total => {}
-                s => println!("{:6.1} s  {s:?}", begun.elapsed().as_secs_f32()),
-            };
-            let r = fgo_recomp::compile::prepare(Path::new(exe), Path::new(tools), Path::new(work), Path::new(out), &show, &Default::default());
-            println!("{:6.1} s  {}", begun.elapsed().as_secs_f32(), fgo_recomp::compile::build_id());
-            r
+        ["build", exe, tools, work, out] => timed(|show| fgo_recomp::compile::prepare(Path::new(exe), Path::new(tools), Path::new(work), Path::new(out), show, &Default::default())),
+        ["ps5", exe, tools, kit, work, out] => {
+            timed(|show| fgo_recomp::console::title(Path::new(exe), Path::new(tools), Path::new(kit), Path::new(work), Path::new(out), show, &Default::default()))
         }
-        _ => Err("usage: fgo-recomp map <ago.exe> <dir> <out> | check <ago.exe> <map> <dir> | build <ago.exe> <tools> <work> <out>".into()),
+        _ => Err("usage: fgo-recomp map <ago.exe> <dir> <out> | check <ago.exe> <map> <dir> | build <ago.exe> <tools> <work> <out> | ps5 <ago.exe> <tools> <kit> <work> <out>".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");

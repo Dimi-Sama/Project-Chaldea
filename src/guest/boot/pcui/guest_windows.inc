@@ -213,16 +213,17 @@ float portable_pc_ui_name_act_y(int rows){return NAME_KEY_Y0+(float)rows*NAME_KE
 void portable_pc_ui_name_cell(void *s,H &parent,PcName::Cell &c,float x,float y,u32 size,const char *text){
     node_child(s,parent,c.n);node_name(s,c.n,"pcr_name");add_transform(s,c.n,c.tr);transform_move(c.tr,x,y);add_text(s,c.n,c.t,size,text);c.colour=0;}
 void portable_pc_ui_name_colour(PcName::Cell &c,u32 colour,float opacity=1.0f){if(c.t.v&&c.colour!=colour){text_colour(c.t,colour,opacity);c.colour=colour;}}
-void portable_pc_ui_name_release(void *s){
+/* turned: another page comes in the same window, so the cells have to leave it (else they stay drawn under the new ones) */
+void portable_pc_ui_name_release(void *s,bool turned=false){
     auto &n=portable_pcui_name;if(!n.built)return;
-    auto drop=[&](PcName::Cell &c){text_release(s,c.t);transform_release(s,c.tr);node_release(s,c.n);};
+    auto drop=[&](PcName::Cell &c){text_release(s,c.t);transform_release(s,c.tr);if(turned)node_detach(s,c.n);node_release(s,c.n);};
     drop(n.field);drop(n.count);drop(n.help);for(auto &c:n.tab)drop(c);for(int i=0;i<n.keys;++i)drop(n.key[i]);for(auto &c:n.act)drop(c);
     n.keys=0;n.page=-1;n.built=false;n.field_text.clear();n.count_text.clear();n.help_text.clear();for(auto &t:n.act_text)t.clear();
 }
 void portable_pc_ui_name(void *s,PcWin &w,const fgo_frontend_view &v){
     auto &n=portable_pcui_name;
     if(!n.built||n.page!=v.osk_page){
-        portable_pc_ui_name_release(s);
+        portable_pc_ui_name_release(s,true);
         node_reserve(s,w.content,(u32)(8+FGO_OSK_PAGES+FGO_OSK_MAX_ROWS*FGO_OSK_COLUMNS));
         portable_pc_ui_name_cell(s,w.content,n.field,0.0f,-246.0f,0x26,"");
         portable_pc_ui_name_cell(s,w.content,n.count,470.0f,-246.0f,0x18,"");

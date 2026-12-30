@@ -67,6 +67,7 @@
 #define fgo_frontend_wants_start c_fgo_frontend_wants_start
 #define fgo_frontend_get_counters c_fgo_frontend_get_counters
 #define fgo_frontend_session_ready c_fgo_frontend_session_ready
+#define fgo_frontend_progress c_fgo_frontend_progress
 #define fgo_frontend_game c_fgo_frontend_game
 #define fgo_frontend_key c_fgo_frontend_key
 #define fgo_frontend_pointer c_fgo_frontend_pointer

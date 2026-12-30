@@ -244,13 +244,13 @@ mod sys {
         seconds: i64,
         nanoseconds: i64,
     }
-    const O_DIRECTORY: c_int = if cfg!(target_arch = "aarch64") { 0o40000 } else { 0o200000 };
-    pub const O_NOFOLLOW: c_int = if cfg!(target_arch = "aarch64") { 0o100000 } else { 0o400000 };
+    const O_DIRECTORY: c_int = if cfg!(fgo_ps5) { 0x2_0000 } else if cfg!(target_arch = "aarch64") { 0o40000 } else { 0o200000 };
+    pub const O_NOFOLLOW: c_int = if cfg!(fgo_ps5) { 0x100 } else if cfg!(target_arch = "aarch64") { 0o100000 } else { 0o400000 };
     const ENOENT: i32 = 2;
     const EINVAL: i32 = 22;
     pub const NOT_DIRECTORY: i32 = 20;
     pub const NOT_FILE: i32 = EINVAL;
-    pub const REFUSED_LINK: i32 = 40;
+    pub const REFUSED_LINK: i32 = if cfg!(fgo_ps5) { 62 } else { 40 };
 
     pub fn os(path: &[u8]) -> Result<PathBuf> {
         Ok(OsStr::from_bytes(path).into())
@@ -325,11 +325,14 @@ mod sys {
             Some(at) => &path[..at],
             None => return Err(failure("parent", path, Status::Invalid, EINVAL)),
         };
+        if cfg!(fgo_ps5) {
+            return Ok(()); /* a title may not be allowed to; the files themselves are kept safe */
+        }
         let directory = OpenOptions::new().read(true).custom_flags(O_DIRECTORY | O_NOFOLLOW).open(OsStr::from_bytes(parent));
         directory.map_err(|e| failed("open-directory", parent, &e))?.sync_all().map_err(|e| failed("fsync-directory", parent, &e))
     }
     pub fn monotonic_ns() -> u64 {
-        const MONOTONIC: c_int = 1;
+        const MONOTONIC: c_int = if cfg!(fgo_ps5) { 4 } else { 1 };
         let mut t = Time { seconds: 0, nanoseconds: 0 };
         // SAFETY: one result.
         if unsafe { clock_gettime(MONOTONIC, &mut t) } != 0 { 0 } else { t.seconds as u64 * 1_000_000_000 + t.nanoseconds as u64 }

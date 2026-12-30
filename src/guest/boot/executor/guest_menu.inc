@@ -77,9 +77,11 @@ void present(fgo_frontend *it,u64 now,u32 layers,u32 vw,u32 vh,fgo_overlay_frame
         const bool ok=host.mode(&mode.main)!=0;
         fgo_frontend_game(it,now,ok,mode.main,mode.sub);
         /* the original selector of this session finished (its state 18; the Terminal follows): a covered selector is shown */
-        u32 selector_state=0;const u64 selector=host.selector();
-        if(fgo_frontend_get_phase(it)==FGO_FRONTEND_STARTING&&ok&&mode.main==2&&selector&&
-           host.read(selector+0x20,&selector_state,4)&&selector_state==18)fgo_frontend_session_ready(it,now);
+        if(fgo_frontend_get_phase(it)==FGO_FRONTEND_STARTING&&ok&&mode.main==2){
+            u32 state=0,entry=0;const u64 selector=host.selector();const bool known=selector&&host.read(selector+0x20,&state,4);
+            fgo_frontend_progress(it,known?state:FGO_FRONTEND_NO_STATE);
+            /* or Mash welcomes a new Master (7, the registration at its state 4 or later) */
+            if(known&&(state==18||(state==7&&*host.card_entry&&host.read(*host.card_entry+0x80,&entry,4)&&entry>=4)))fgo_frontend_session_ready(it,now);}
         /* QA only (FGO_PC_FRONTEND_COVER=0): nothing is covered, so captures show the original screens the panel would hide */
         {if(cover<0){const char *e=getenv("FGO_PC_FRONTEND_COVER");cover=!(e&&!strcmp(e,"0"));}
          if(!cover&&ok&&mode.main==2&&fgo_frontend_get_phase(it)==FGO_FRONTEND_STARTING)fgo_frontend_session_ready(it,now);}

@@ -20,6 +20,8 @@
 #include "vk_upscale.h"
 #include <vector>
 #ifdef FGO_HAS_FSR2
+#include <chrono>
+#include <thread>
 #include "fsr2_compat.h"
 #include "ffx_fsr2.h"
 #include "vk/ffx_fsr2_vk.h"
@@ -35,9 +37,17 @@ PFN_vkGetDeviceProcAddr fgo_ffx_vkGetDeviceProcAddr=nullptr;
 
 namespace fgovk {
 const char *upscaler_name(int kind){return kind==UPSCALER_FSR2?"AMD FSR 2.2.1":kind==UPSCALER_DLSS?"NVIDIA DLSS Super Resolution":kind==UPSCALER_FFX?"AMD FSR (SDK 2.4)":"the game's TAA";}
+/* on a PlayStation 5 the program ends at FSR 2's first picture, for a reason not found yet: not offered there. FGO_PS5_FSR2=1 (fgo.ini) for who looks for it */
+static bool fsr2_stops_here(){
+#ifdef FGO_PS5
+    return !getenv("FGO_PS5_FSR2");
+#else
+    return false;
+#endif
+}
 bool upscale_built(int kind){
 #ifdef FGO_HAS_FSR2
-    if(kind==UPSCALER_FSR2)return true;
+    if(kind==UPSCALER_FSR2)return !fsr2_stops_here();
 #endif
     if(kind==UPSCALER_DLSS)return upscale_dlss_module_present();
 #ifdef FGO_HAS_FFXAPI
@@ -64,6 +74,56 @@ static const char *fsr2_error(FfxErrorCode e){
         default:return "error";}
 }
 
+#ifdef FGO_PS5
+/* Where the GPU is in the SDK's work. A pass that never ends takes the title with it, and nothing says which: for the first frames of a context each
+   dispatch and clear is followed by its number written to memory, and a thread writes to the log where that stops. */
+static struct { Device *d=nullptr;VkBuffer buffer=VK_NULL_HANDLE;volatile uint32_t *seen=nullptr;uint32_t issued=0,frames=0;bool on=false;
+    PFN_vkCmdDispatch dispatch=nullptr;PFN_vkCmdClearColorImage clear=nullptr;PFN_vkCmdCopyBufferToImage copy=nullptr;char what[64][48]={}; } steps;
+static void step(VkCommandBuffer c,const char *kind,uint32_t x,uint32_t y,uint32_t z){
+    if(!steps.on)return;
+    const uint32_t n=++steps.issued;snprintf(steps.what[n%64],sizeof steps.what[0],"%s %ux%ux%u",kind,x,y,z);
+    VkMemoryBarrier2 m{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};m.srcStageMask=m.dstStageMask=VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    m.srcAccessMask=VK_ACCESS_2_MEMORY_WRITE_BIT;m.dstAccessMask=VK_ACCESS_2_MEMORY_READ_BIT|VK_ACCESS_2_MEMORY_WRITE_BIT;
+    VkDependencyInfo i{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};i.memoryBarrierCount=1;i.pMemoryBarriers=&m;
+    const Funcs &fn=steps.d->fn;
+    fn.CmdPipelineBarrier2(c,&i);fn.CmdFillBuffer(c,steps.buffer,0,4,n);fn.CmdPipelineBarrier2(c,&i);
+}
+static void VKAPI_PTR step_dispatch(VkCommandBuffer c,uint32_t x,uint32_t y,uint32_t z){steps.dispatch(c,x,y,z);step(c,"dispatch",x,y,z);}
+static void VKAPI_PTR step_clear(VkCommandBuffer c,VkImage i,VkImageLayout l,const VkClearColorValue *v,uint32_t n,const VkImageSubresourceRange *r){
+    steps.clear(c,i,l,v,n,r);step(c,"clear",n?r->baseMipLevel:0,n?r->levelCount:0,n);}
+static void VKAPI_PTR step_copy(VkCommandBuffer c,VkBuffer b,VkImage i,VkImageLayout l,uint32_t n,const VkBufferImageCopy *r){
+    steps.copy(c,b,i,l,n,r);step(c,"copy",n?r->imageExtent.width:0,n?r->imageExtent.height:0,n);}
+static PFN_vkVoidFunction VKAPI_PTR step_function(VkDevice device,const char *name){
+    const PFN_vkVoidFunction f=steps.d->fn.GetDeviceProcAddr(device,name);
+    if(f&&!strcmp(name,"vkCmdDispatch")){steps.dispatch=(PFN_vkCmdDispatch)f;return (PFN_vkVoidFunction)step_dispatch;}
+    if(f&&!strcmp(name,"vkCmdClearColorImage")){steps.clear=(PFN_vkCmdClearColorImage)f;return (PFN_vkVoidFunction)step_clear;}
+    if(f&&!strcmp(name,"vkCmdCopyBufferToImage")){steps.copy=(PFN_vkCmdCopyBufferToImage)f;return (PFN_vkVoidFunction)step_copy;}
+    return f;
+}
+static bool steps_begin(Device *d){
+    steps.d=d;steps.frames=0;
+    if(steps.buffer)return true;
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};bi.size=256;bi.usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if(d->fn.CreateBuffer(d->device,&bi,nullptr,&steps.buffer)!=VK_SUCCESS)return false;
+    VkMemoryRequirements r{};d->fn.GetBufferMemoryRequirements(d->device,steps.buffer,&r);
+    const VkMemoryPropertyFlags f=VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};ai.allocationSize=r.size;ai.memoryTypeIndex=(uint32_t)vk_memory_type(d,r.memoryTypeBits,f,f);
+    VkDeviceMemory m=VK_NULL_HANDLE;void *p=nullptr;
+    if(d->fn.AllocateMemory(d->device,&ai,nullptr,&m)!=VK_SUCCESS||d->fn.BindBufferMemory(d->device,steps.buffer,m,0)!=VK_SUCCESS||
+       d->fn.MapMemory(d->device,m,0,VK_WHOLE_SIZE,0,&p)!=VK_SUCCESS)return false;
+    *(uint32_t*)p=0;steps.seen=(volatile uint32_t*)p;
+    std::thread([]{
+        uint32_t last=0,told=0;int still=0;
+        for(;;){
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            const uint32_t now=*steps.seen,all=steps.issued;
+            if(now==all||now!=last){last=now;still=0;continue;}
+            if(++still==6&&told!=now+1){told=now+1;fsr2_log(steps.d,3,"AMD FSR 2: the GPU stays in step %u of %u: %s (before it: %s)",now+1,all,steps.what[(now+1)%64],steps.what[now%64]);}
+        }
+    }).detach();
+    return true;
+}
+#endif
 struct Fsr2Backend : UpscaleBackend {
     Device *d=nullptr; FfxFsr2Context ctx{}; bool have=false; std::vector<uint8_t> scratch; FfxFsr2Interface iface{};
     uint32_t max_w=0,max_h=0,disp_w=0,disp_h=0; bool inverted=false,hdr_input=false;
@@ -73,7 +133,11 @@ struct Fsr2Backend : UpscaleBackend {
         if(have&&mw==max_w&&mh==max_h&&dw==disp_w&&dh==disp_h&&inv==inverted&&hdr==hdr_input)return true;
         if(have){vk_recorder_flush(d);d->fn.DeviceWaitIdle(d->device);ffxFsr2ContextDestroy(&ctx);have=false;}
         scratch.assign(ffxFsr2GetScratchMemorySizeVK(d->physical),0);
-        FfxErrorCode r=ffxFsr2GetInterfaceVK(&iface,scratch.data(),scratch.size(),d->physical,d->fn.GetDeviceProcAddr);
+        FfxErrorCode r=ffxFsr2GetInterfaceVK(&iface,scratch.data(),scratch.size(),d->physical,
+#ifdef FGO_PS5
+            steps_begin(d)?step_function:
+#endif
+            d->fn.GetDeviceProcAddr);
         if(r!=FFX_OK){if(why)*why=std::string("ffxFsr2GetInterfaceVK: ")+fsr2_error(r);return false;}
         FfxFsr2ContextDescription cd{};
         cd.flags=FFX_FSR2_ENABLE_DYNAMIC_RESOLUTION|(hdr?FFX_FSR2_ENABLE_HIGH_DYNAMIC_RANGE|FFX_FSR2_ENABLE_AUTO_EXPOSURE:0)|(inv?FFX_FSR2_ENABLE_DEPTH_INVERTED:0);
@@ -103,7 +167,14 @@ struct Fsr2Backend : UpscaleBackend {
         dd.enableSharpening=f.sharpness>0.0f;dd.sharpness=std::min(1.0f,std::max(0.0f,f.sharpness));
         dd.frameTimeDelta=f.frame_ms;dd.preExposure=1.0f;dd.reset=f.reset;
         dd.cameraNear=f.near_plane;dd.cameraFar=f.far_plane;dd.cameraFovAngleVertical=f.fov_y;dd.viewSpaceToMetersFactor=1.0f;
+#ifdef FGO_PS5
+        steps.on=steps.seen&&steps.frames++<4;
+#endif
         const FfxErrorCode r=ffxFsr2ContextDispatch(&ctx,&dd);
+#ifdef FGO_PS5
+        if(steps.on&&steps.frames==4)fsr2_log(d,1,"AMD FSR 2: %u steps sent in the first 4 frames",steps.issued);
+        steps.on=false;
+#endif
         /* back to GENERAL: what the SDK read is in SHADER_READ_ONLY_OPTIMAL (level 0, layer 0, as its resource
            descriptions say), the output in GENERAL; its writes visible to everything after it */
         VkImageMemoryBarrier2 b[4]={};const UpscaleImage *in[3]={&f.color,&f.depth,&f.motion};uint32_t n=0;
@@ -141,6 +212,7 @@ static void VKAPI_PTR fsr2_properties2(VkPhysicalDevice pd,VkPhysicalDevicePrope
         if(n->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES)((VkPhysicalDeviceSubgroupSizeControlProperties*)n)->requiredSubgroupSizeStages=0;
 }
 UpscaleBackend *upscale_create_fsr2(Device *d,std::string *why){
+    if(fsr2_stops_here()){if(why)*why="not on this console yet";return nullptr;}
     /* the SDK's Vulkan backend calls these by name (fsr2_compat.h): the device's own instance-level entries */
     fgo_ffx_vkGetPhysicalDeviceProperties=(PFN_vkGetPhysicalDeviceProperties)d->fn.GetPhysicalDeviceProperties;
     fgo_ffx_vkGetPhysicalDeviceProperties2=d->fn.GetPhysicalDeviceProperties2;fgo_ffx_vkGetPhysicalDeviceFeatures2=d->fn.GetPhysicalDeviceFeatures2;

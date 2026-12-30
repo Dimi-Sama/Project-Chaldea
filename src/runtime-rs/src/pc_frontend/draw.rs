@@ -12,6 +12,9 @@ const DARK: [u32; 4] = [24, 18, 10, 255];
 const SEAL: [u32; 3] = [217, 183, 106];
 const SKY: [u32; 3] = [159, 208, 255];
 const TITLE: &str = "FATE/GRAND ORDER ARCADE";
+pub(super) const STARTING: [&str; 5] =
+    ["Loading the game's data…", "Opening your save…", "Reading your Master…", "Checking your Master…", "Entering Chaldea…"];
+pub(super) const STARTING_NOTE: &str = "Your Master's save opens by itself. If a voice asks for a card, there is nothing to do.";
 const HINTS_STARTING: [&str; 2] = ["Esc  Cancel", "B  Cancel"];
 const HINTS_DIALOG: [&str; 2] = ["Arrows  Choose      Enter  Confirm      Esc  Cancel", "D-pad  Choose      A  Confirm      B  Cancel"];
 const HINTS_CREATE: [&str; 2] = ["Arrows  Choose      Enter  Confirm      Esc  Back", "D-pad  Choose      A  Confirm      B  Back"];
@@ -476,8 +479,18 @@ impl Frontend {
     pub(super) fn starting_title(&self) -> String {
         format!("Starting  —  {}", self.playing_name)
     }
+    /// What the game does while a session starts: a step of `STARTING`, from 0.
+    pub(super) fn starting_step(&self) -> usize {
+        match self.selector.unwrap_or(0) {
+            _ if !self.attract_seen => 0,
+            _ if !self.game_running() => 1,
+            0 | 1 => 2,
+            2..8 => 3,
+            _ => 4,
+        }
+    }
     pub(super) fn starting_text(&self) -> &'static str {
-        if self.attract_seen { "Opening your save in the game…" } else { "The game is still loading its data…" }
+        STARTING[self.starting_step()]
     }
     fn draw_starting(&self, p: &mut Painter) {
         let (fonts, pad, w) = (p.fonts, p.s(24.0), p.width(0.6, 600.0));
@@ -488,7 +501,7 @@ impl Frontend {
         p.c.text(&fonts.head, x + pad, y + pad, fonts.head.fit(self.starting_title().as_bytes(), w - 2 * pad, 200).0, col(GOLD));
         let below = y + pad + fonts.head.cell_h + p.s(14.0);
         p.c.text(&fonts.body, x + pad, below, self.starting_text(), col(TEXT));
-        p.c.text(&fonts.small, x + pad, below + body + p.s(8.0), "Your Master's save opens by itself; no card is needed.", col(DIM));
+        p.c.text(&fonts.small, x + pad, below + body + p.s(8.0), STARTING_NOTE, col(DIM));
         let area = rect(x + w - pad - button_w, y + h - pad - button_h, button_w, button_h);
         p.button(area, ("Cancel", ""), false, !self.game_running(), Target::CancelStart);
     }

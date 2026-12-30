@@ -390,13 +390,13 @@ int main(int argc, char **argv) {
       key(g, FGO_KEY_ENTER); CHECK(describes(g, "step=name") && describes(g, "create_slot=1/"));   /* the first empty slot is reused */
       /* the controller: the on-screen keyboard types, Y changes its page, X erases */
       pad_press(g, FGO_PAD_DPAD_DOWN); CHECK(describes(g, "field=0 osk=0:0,0"));
-      pad_press(g, FGO_PAD_A); CHECK(describes(g, "name=\"\xe3\x81\x82\""));            /* あ */
-      pad_press(g, FGO_PAD_Y); pad_press(g, FGO_PAD_A); CHECK(describes(g, "name=\"\xe3\x81\x82\xe3\x82\xa2\""));   /* ア */
-      pad_press(g, FGO_PAD_X); CHECK(describes(g, "name=\"\xe3\x81\x82\""));
-      pad_press(g, FGO_PAD_DPAD_RIGHT); pad_press(g, FGO_PAD_A); CHECK(describes(g, "name=\"\xe3\x81\x82\xe3\x82\xa4\""));  /* イ */
-      for (int i = 0; i < 9; ++i) pad_press(g, FGO_PAD_DPAD_DOWN);   /* down to the action row: Page Space Delete Done */
-      CHECK(describes(g, "osk=1:9,"));
-      pad_press(g, FGO_PAD_DPAD_RIGHT); pad_press(g, FGO_PAD_DPAD_RIGHT); pad_press(g, FGO_PAD_DPAD_RIGHT); CHECK(describes(g, "osk=1:9,3"));
+      pad_press(g, FGO_PAD_A); CHECK(describes(g, "name=\"A\""));
+      pad_press(g, FGO_PAD_Y); pad_press(g, FGO_PAD_A); CHECK(describes(g, "name=\"A\xc3\x80\""));   /* À */
+      pad_press(g, FGO_PAD_X); CHECK(describes(g, "name=\"A\""));
+      pad_press(g, FGO_PAD_DPAD_RIGHT); pad_press(g, FGO_PAD_A); CHECK(describes(g, "name=\"A\xc3\x81\""));  /* Á */
+      for (int i = 0; i < 6; ++i) pad_press(g, FGO_PAD_DPAD_DOWN);   /* down to the action row: Page Space Delete Done */
+      CHECK(describes(g, "osk=1:6,"));
+      pad_press(g, FGO_PAD_DPAD_RIGHT); pad_press(g, FGO_PAD_DPAD_RIGHT); pad_press(g, FGO_PAD_DPAD_RIGHT); CHECK(describes(g, "osk=1:6,3"));
       ch.answer_now = 0; pad_press(g, FGO_PAD_A); CHECK(ch.checks == 3 && describes(g, " checking"));
       fgo_frontend_name_checked(g, 20, FGO_NAME_OK); CHECK(describes(g, "step=appearance"));
       pad_press(g, FGO_PAD_A); pad_press(g, FGO_PAD_A); CHECK(ch.creates == 2 && ch.look == FGO_MASTER_LOOK_MALE && fgo_frontend_get_phase(g) == FGO_FRONTEND_STARTING);

@@ -473,7 +473,7 @@ static void shadow_settle(GT *t,cpu_t *s){while(t->n_shadow&&t->shadow[t->n_shad
    pipe (write() answers EFAULT for unreadable memory: no signal, no mapping-table parse, which costs ~10 ms per query on
    Android); elsewhere the indexed probe's checked read. */
 static bool diag_read(u64 at,void *out,uint32_t bytes){
-#ifndef _WIN32
+#if !defined(_WIN32)&&!defined(FGO_PS5)
     static thread_local int fds[2]={-1,-1};
     if(fds[0]<0&&pipe2(fds,O_CLOEXEC|O_NONBLOCK)){fds[0]=fds[1]=-1;return false;}
     if(!at||bytes>4096)return false;

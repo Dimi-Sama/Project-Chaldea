@@ -7,5 +7,6 @@ pub mod ini;
 pub mod launch;
 pub mod masters;
 mod net;
+pub mod ps5;
 pub mod settings;
 pub mod upscalers;

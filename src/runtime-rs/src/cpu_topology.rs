@@ -118,7 +118,7 @@ fn read() -> Topology {
     unsafe extern "C" {
         fn sysconf(name: std::ffi::c_int) -> std::ffi::c_long;
     }
-    const PROCESSORS_CONFIGURED: std::ffi::c_int = 83;
+    const PROCESSORS_CONFIGURED: std::ffi::c_int = if cfg!(fgo_ps5) { 57 } else { 83 };
     // SAFETY: a plain question to the system.
     let Ok(all) = u32::try_from(unsafe { sysconf(PROCESSORS_CONFIGURED) }) else { return Topology::EMPTY };
     let n = all.min(MAX as u32);

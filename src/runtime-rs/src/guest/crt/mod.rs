@@ -52,6 +52,21 @@ pub(in crate::guest) fn ucrt_errno(host: i32) -> i32 {
     if cfg!(windows) {
         return host;
     }
+    /* the console has FreeBSD's numbers */
+    #[cfg(fgo_ps5)]
+    let host = match host {
+        11 => 35,
+        35 => 11,
+        63 => 36,
+        77 => 37,
+        78 => 38,
+        66 => 39,
+        86 => 84,
+        45 => 95,
+        60 => 110,
+        36.. => 200,
+        same => same,
+    };
     match host {
         15 | 26 => error::INVAL,
         0..=34 => host,
