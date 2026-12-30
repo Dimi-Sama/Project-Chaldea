@@ -1,0 +1,41 @@
+name: A problem
+description: Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Please, no game files, recompiled code, saves, or links to them."
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, Steam Deck, Another Linux, PS5]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version of Project Chaldea
+      placeholder: "0.1.0"
+    validations: { required: true }
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card and driver, or console firmware
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [The launcher, Recompiling the game, Starting the game, Menus, Battle, Making the PS5 version, Something else]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did, and what happened
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: End of the log
+      description: "stderr.txt of that session (the launcher opens the folder), or user/latest.log on a PS5. Look for your name in the paths first."
+      render: text
