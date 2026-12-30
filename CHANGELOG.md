@@ -1,6 +1,6 @@
 # Changes
 
-## 0.1.0 (not released yet)
+## 0.1.0 (2026-12-31)
 
 The first version. It needs your own copy of the game, version 11.51.
 

@@ -29,9 +29,9 @@ your PC, compiles it, and runs it on a runtime written mostly in Rust, with a Vu
 
 ## Playing
 
-There is no public release yet. This is how it goes:
+Download it from [the latest release](https://github.com/Dimi-Sama/Project-Chaldea/releases/latest): Windows, Linux / Steam Deck, and the PS5 kit. Then:
 
-1. Start the launcher.
+1. Unpack it and start the launcher.
 2. Give it your game: the folder, or a zip, rar or 7z. You can also drop it on the window. It is only read, never changed.
 3. The launcher checks that it is version 11.51 and recompiles it for your PC. That takes some minutes, once.
 4. Press Play, and choose or create your Master.
