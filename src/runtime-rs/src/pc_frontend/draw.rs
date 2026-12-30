@@ -158,7 +158,7 @@ impl Painter<'_> {
         let fonts = self.fonts;
         self.c.text_shadow(&fonts.title, x, y, TITLE, col(TEXT));
         let below = y + fonts.title.cell_h + self.s(6.0);
-        self.c.text_shadow(&fonts.head, x + self.s(2.0), below, "PC REBIRTH", col(GOLD));
+        self.c.text_shadow(&fonts.head, x + self.s(2.0), below, "PROJECT CHALDEA", col(GOLD));
         self.c.fill(rect(x, below + fonts.head.cell_h + self.s(10.0), fonts.title.width(TITLE), self.hairline()), rgba(232, 196, 120, 180));
     }
     /// The launcher's emblem, `d` across.

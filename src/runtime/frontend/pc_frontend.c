@@ -640,7 +640,7 @@ static void backdrop(fgo_frontend *f, fgo_ui_canvas *c) {
 static void title(fgo_frontend *f, fgo_ui_canvas *c, int32_t x, int32_t y) {
     fgo_ui_text_shadow(c, &f->f_title, x, y, "FATE/GRAND ORDER ARCADE", TEXT);
     const int32_t ty = y + f->f_title.cell_h + S(f, 6);
-    fgo_ui_text_shadow(c, &f->f_head, x + S(f, 2), ty, "PC REBIRTH", GOLD);
+    fgo_ui_text_shadow(c, &f->f_head, x + S(f, 2), ty, "PROJECT CHALDEA", GOLD);
     const int32_t lw = fgo_ui_text_width(&f->f_title, "FATE/GRAND ORDER ARCADE");
     fgo_ui_fill_rect(c, x, ty + f->f_head.cell_h + S(f, 10), lw, f->k >= 1.5f ? 2 : 1, col(232, 196, 120, 180));
 }
