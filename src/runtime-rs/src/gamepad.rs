@@ -1,6 +1,7 @@
 //! Gamepad devices to the standard state of `game_input` (contract: `src/runtime/gamepad.h`): no bindings and no dead zone
 //! here. SDL3 where it is linked in, else XInput on Windows.
 use crate::{Status, blob::put_text, game_input::Pad};
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 const DEVICES: usize = 4;
 
@@ -25,6 +26,35 @@ pub struct Info {
 impl Info {
     fn name(&mut self, device: &[u8]) {
         put_text(self.device.as_flattened_mut(), device);
+    }
+}
+
+/// What is printed on the gamepad that is used.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Family {
+    Xbox,
+    PlayStation,
+    Nintendo,
+}
+static FAMILY: AtomicU8 = AtomicU8::new(0);
+impl Family {
+    /// By SDL's name of the kind. The others name none: they are taken for the usual one.
+    fn of(kind: &[u8]) -> Self {
+        match kind {
+            [b'p', b's', b'3'..=b'5', ..] => Self::PlayStation,
+            [b's', b'w', b'i', b't', b'c', b'h', ..] | [b'j', b'o', b'y', b'c', b'o', b'n', ..] => Self::Nintendo,
+            _ => Self::Xbox,
+        }
+    }
+    /// Of the gamepad that was polled last.
+    #[cfg_attr(not(feature = "engine"), allow(dead_code))]
+    pub fn now() -> Self {
+        match FAMILY.load(Relaxed) {
+            _ if cfg!(fgo_ps5) => Self::PlayStation,
+            1 => Self::PlayStation,
+            2 => Self::Nintendo,
+            _ => Self::Xbox,
+        }
     }
 }
 
@@ -172,6 +202,7 @@ impl Gamepad {
             info.name(b"controlled gamepad");
         }
         info.connected = connected;
+        FAMILY.store(Family::of(&info.kind) as u8, Relaxed);
         state
     }
 }

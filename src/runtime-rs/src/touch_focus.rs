@@ -348,6 +348,11 @@ impl Focus {
         }
         (self.at, self.scene) = (next, Some(scene));
     }
+    /// Where the deck's button is, when it can be pressed.
+    pub fn deck(&self) -> Option<[f32; 2]> {
+        let scene = self.scene.as_ref().filter(|s| !s.window)?;
+        scene.spots.iter().find(|s| s.deck).map(|s| middle(s.corners))
+    }
     pub fn ready(&self) -> bool {
         self.scene.is_some()
     }

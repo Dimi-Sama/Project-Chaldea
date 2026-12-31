@@ -9,6 +9,8 @@ pub mod blob;
 pub mod boot_display;
 pub mod boot_files;
 pub mod cabinet_service;
+#[cfg(feature = "engine")]
+mod control_hints;
 pub mod cpu_topology;
 pub mod devices;
 pub mod digital_deck;

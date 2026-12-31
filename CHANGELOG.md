@@ -6,8 +6,10 @@
 - **Servants can be enhanced**: levels, skills, ascension and Holy Grails. They kept showing "Communication failed" before.
 - **Mash is with your cards after the tutorial.** Saves made before get her back when you log in.
 - **You choose the cards of your deck** among those you have obtained, with their real pictures: press Start then A, or F3. The machine holds 30 cards; take or
-  leave each one with a gamepad, the keyboard, the mouse or a finger, then press Load Deck. If you choose nothing, the deck has
-  Mash and your newest cards (it had the oldest ones before).
+  leave each one with a gamepad, the keyboard, the mouse or a finger. When you close the screen, the game loads the new deck at
+  once. If you choose nothing, the deck has Mash and your newest cards (it had the oldest ones before).
+- **The battle tutorial shows your own buttons**: those of your Xbox, PlayStation or Nintendo gamepad, or your keys and mouse, as
+  they are bound, beside the cabinet's lever and buttons.
 - Beta versions are built and published by GitHub from the branch `beta`.
 
 ## 0.1.1 (2026-12-31)

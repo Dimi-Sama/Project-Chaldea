@@ -102,7 +102,9 @@ pub fn disconnect() {
 /// The last reading of the tray that left cards out: how many were read, and issued.
 static LEFT_OUT: Mutex<Option<[u32; 2]>> = Mutex::new(None);
 pub fn was_read(read: u32, issued: u32) {
-    if read < issued {
+    /* who chose among all of these cards knows it */
+    let known = |s| Choice::load(&s).is_ok_and(|c| !c.places.is_empty() && u32::from(c.known) >= issued);
+    if read < issued && !storage().is_some_and(known) {
         *LEFT_OUT.lock().unwrap_or_else(|e| e.into_inner()) = Some([read, issued]);
     }
 }

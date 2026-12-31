@@ -64,6 +64,7 @@ None of this is in the arcade game.
 - Names in Latin letters, not only Japanese ones.
 - The first summon, quests and results without the arcade's network.
 - You choose the cards that the machine reads, with their pictures (F3, or Start then A).
+- The battle tutorial shows the buttons of your gamepad, or your keys and mouse.
 - A settings menu over the game (F1 or Start), and a frame-rate display that also shows the real 3D resolution.
 
 **Around it**

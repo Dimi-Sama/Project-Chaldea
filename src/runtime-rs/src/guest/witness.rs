@@ -255,6 +255,7 @@ impl Witness {
             }
             (t.phase, t.step) = (phase, step);
         }
+        crate::control_hints::lesson(phase, step, left);
         if step < STEPS {
             t.highest_step = t.highest_step.max(step);
         }

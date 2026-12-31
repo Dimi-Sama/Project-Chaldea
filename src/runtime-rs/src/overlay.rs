@@ -5,6 +5,8 @@ use crate::{
     guest::places::{Place, SCREEN},
     touch_focus::{Asked, Finger, Focus},
     card_box,
+    control_hints::{Device, Hints, Pointing},
+    gamepad::Family,
     drs_controller::{mode_name, reason_name},
     engine::{Cue, FOCUS_GAINED, FOCUS_LOST, HostEvent, KEY_DOWN, Layer, POINTER_DOWN, POINTER_MOVE, POINTER_RESET, POINTER_UP, Picture, Pointer, Temporal},
     game_input::{Bindings, Direction, Pad, Repeat, key, key_name, pad},
@@ -215,6 +217,15 @@ enum Event {
     Cue(Cue),
 }
 
+/// The deck's button is pressed for the player, once their choice has changed.
+#[derive(Clone, Copy, PartialEq)]
+enum Reload {
+    No,
+    /// Not before the first moment, and no longer after the second one.
+    Wait(u64, u64),
+    /// Since then, and where.
+    Down(u64, [f32; 2]),
+}
 const RING: usize = 256;
 /// The menu's geometry in pixels of the content rectangle, for the drawing and the hit tests.
 struct Layout {
@@ -264,6 +275,11 @@ pub struct Overlay {
     open: bool,
     /// The screen of the cards, instead of the menu.
     cards: Option<Box<Cards>>,
+    reload: Reload,
+    /// What the player used last. None: nothing yet.
+    by_pad: Option<bool>,
+    pad_there: bool,
+    hints: Hints,
     tab: usize,
     /// `items.len()`: the buttons.
     row: usize,
@@ -816,7 +832,35 @@ impl Overlay {
             self.cards = None;
             if let Some(text) = farewell {
                 self.toast(text);
+                self.reload = Reload::Wait(self.now.wrapping_add(200_000_000), self.now.wrapping_add(2_500_000_000));
             }
+        }
+    }
+    /// Presses the deck's button like a finger, where the game shows it and nothing is over it.
+    fn step_reload(&mut self) {
+        let send = |to: &mut Self, kind, [x, y]: [f32; 2]| {
+            let part = |n: f32, of: f32| ((n / of).clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
+            to.events.push(Event::Touch(Pointer { kind, x: part(x, SCREEN[0]), y: part(y, SCREEN[1]) }));
+        };
+        match self.reload {
+            Reload::No => return,
+            Reload::Down(since, at) if self.now.wrapping_sub(since) >= 120_000_000 => {
+                send(self, POINTER_UP, at);
+                self.reload = Reload::No;
+            }
+            Reload::Down(..) => {}
+            Reload::Wait(_, until) if self.now >= until || self.open || self.cards.is_some() => self.reload = Reload::No,
+            Reload::Wait(from, _) if self.now >= from && !self.touch_down && !self.real_down => {
+                if let Some(at) = self.focus.deck() {
+                    send(self, POINTER_DOWN, at);
+                    self.reload = Reload::Down(self.now, at);
+                    self.toast("Load Deck: the game reads your cards.");
+                }
+            }
+            Reload::Wait(..) => {}
+        }
+        if self.reload == Reload::No && self.pad_ns == 0 {
+            self.focus.see(None); /* nobody asks for the places any more */
         }
     }
     fn toast(&mut self, text: impl Into<String>) {
@@ -830,6 +874,9 @@ impl Overlay {
             return false; /* the game's focus state stays its own */
         }
         let down = kind == KEY_DOWN;
+        if down {
+            self.by_pad = Some(false);
+        }
         if let Some(cards) = &mut self.cards {
             if down {
                 cards.key(if self.menu_key == Some(code) { key::ESCAPE } else { code });
@@ -963,6 +1010,10 @@ impl Overlay {
         let pressed = held & !self.pad_before;
         self.pad_before = held;
         self.suppress &= pad.buttons;
+        self.pad_there = pad.connected != 0;
+        if self.pad_there && (held != 0 || pad.right_trigger >= 0.5 || [pad.left_x, pad.left_y, pad.right_x, pad.right_y].iter().any(|n| n.abs() > 0.5)) {
+            self.by_pad = Some(true);
+        }
         if let Some(cards) = &mut self.cards {
             cards.pad(now, pad, pressed);
             self.after_cards();
@@ -1195,7 +1246,7 @@ impl Overlay {
     }
     /// The gamepad goes from button to button here: the places are wanted.
     pub fn wants_places(&self) -> bool {
-        self.pad_ns != 0 && self.edit[Key::TouchEnabled] != 0 && !self.no_layers
+        !self.no_layers && (self.pad_ns != 0 && self.edit[Key::TouchEnabled] != 0 || self.reload != Reload::No)
     }
     /// Where the game's menus can be touched now; None outside them.
     pub fn set_places(&mut self, places: Option<&[Place]>) {
@@ -1442,6 +1493,7 @@ impl Overlay {
         let (right, bottom) = (view_w as i32, view_h as i32);
         let margin = (12.0 * k + self.edit[Key::SafeArea] as f32 / 100.0 * view_w.min(view_h) as f32) as i32;
         let mut layers = Vec::with_capacity(LAYERS);
+        self.step_reload();
         if let Some(cards) = &mut self.cards {
             layers.extend(cards.present(s.now_ns, view, k));
         }
@@ -1498,6 +1550,16 @@ impl Overlay {
         }
         if !self.open && self.cards.is_none() && !self.pointer_mode && !hold && self.edit[Key::TouchEnabled] != 0 {
             self.draw_focus(view, &mut layers);
+        }
+        if !self.open && self.cards.is_none() && layers.len() < LAYERS {
+            let device = if self.by_pad.unwrap_or(self.pad_there) { Device::Pad(Family::now()) } else { Device::Keys };
+            let pointing = match () {
+                () if self.edit[Key::TouchEnabled] == 0 => Pointing::No,
+                () if self.edit[Key::TouchHoldLt] != 0 && !self.trigger_bound => Pointing::Hold,
+                () if self.edit[Key::TouchToggleBack] != 0 && !self.back_bound => Pointing::Switch,
+                () => Pointing::No,
+            };
+            layers.extend(self.hints.present(s.now_ns, view, device, &self.bindings, pointing));
         }
         if self.no_layers {
             layers.clear();
@@ -1858,6 +1920,10 @@ pub(crate) mod ffi {
             real_down: false,
             touch: [0.5; 2],
             pad_ns: 0,
+            reload: Reload::No,
+            by_pad: None,
+            pad_there: false,
+            hints: Hints::default(),
             pad_before: 0,
             suppress: 0,
             ring: VecDeque::with_capacity(RING + 1),
