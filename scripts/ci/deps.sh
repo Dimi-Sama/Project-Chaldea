@@ -9,10 +9,10 @@ get() { # name in download/, SHA-256, address
   [ -f "download/$1" ] || { echo "fetching $1"; curl -fsSL --retry 3 --proto '=https' -o "download/$1.part" "$3"; mv "download/$1.part" "download/$1"; }
   echo "$2 *download/$1" | sha256sum -c --quiet || { echo "$1 is not the expected file"; exit 1; }
 }
-# files of one commit, without the rest of a large repository: folder, address, commit, paths...
+# files of one commit, without the rest of a large repository: folder, address, commit, paths... (Git Bash must not rewrite them)
 part() {
   to=$1; url=$2; commit=$3; shift 3; [ ! -f "$to/.whole" ] || return 0
-  rm -rf "$to"; git init -q "$to"; git -C "$to" config core.autocrlf false; git -C "$to" sparse-checkout set --no-cone "$@"
+  rm -rf "$to"; git init -q "$to"; git -C "$to" config core.autocrlf false; MSYS_NO_PATHCONV=1 git -C "$to" sparse-checkout set --no-cone "$@"
   GIT_LFS_SKIP_SMUDGE=1 git -C "$to" fetch -q --depth 1 --filter=blob:none "$url" "$commit"
   GIT_LFS_SKIP_SMUDGE=1 git -C "$to" checkout -q FETCH_HEAD; rm -rf "$to/.git"; touch "$to/.whole"
 }
@@ -58,4 +58,10 @@ if [ ! -f "$T/mold-LICENSE.txt" ]; then
   tar -xzf download/$n -C tools --strip-components=1 --wildcards '*/share/recomp/*' '*/share/licenses/mold.txt'
   mv tools/share/recomp/* "$T/"; mv tools/share/licenses/mold.txt "$T/mold-LICENSE.txt"; rm -rf tools download/$n
 fi
+# without these the build goes on and leaves a part out
+for f in fidelityfx-sdk-2.4.0/Kits/FidelityFX/api/include/ffx_api.h fidelityfx-sdk-2.4.0/Kits/FidelityFX/upscalers/include/ffx_upscale.h \
+         nvidia-dlss-310.9.16/include/nvsdk_ngx_vk.h nvidia-dlss-310.9.16/LICENSE.txt nvidia-dlss-310.9.16/lib/Windows_x86_64/x64/nvsdk_ngx_d.lib \
+         nvidia-dlss-310.9.16/lib/Linux_x86_64/libnvsdk_ngx.a fidelityfx-fsr2/generated/vk/ffx_fsr2_accumulate_pass_permutations.h fidelityfx-fsr1/ffx_fsr1.h; do
+  [ -s "$f" ] || { echo "missing: $f"; exit 1; }
+done
 echo "everything is there"
