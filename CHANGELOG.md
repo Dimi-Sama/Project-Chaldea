@@ -1,5 +1,15 @@
 # Changes
 
+## 0.1.1 (2026-12-31)
+
+- **RecompLauncher support** on Windows and Linux: it asks for your game, recompiles it and starts it. The English texts, FSR 4.1
+  and DLSS are ticks of its setup, and the main settings are on the game's page. The file in 0.1.0 had a mistake and was ignored.
+- **An AppImage** for Linux and the Steam Deck: one file, nothing to unpack.
+- **The launcher updates itself**, in the same folder: it downloads a new version, and puts it in place at the next start or when
+  you choose "Restart into version". Saves, settings and the recompiled game stay, and nothing of the old version is left.
+  Settings > Language and more > Launcher updates: Stable, Beta or Off. Beta versions are only for those who choose Beta.
+- The Linux version needs glibc 2.34 or later to recompile the game (this was written wrongly before).
+
 ## 0.1.0 (2026-12-31)
 
 The first version. It needs your own copy of the game, version 11.51.

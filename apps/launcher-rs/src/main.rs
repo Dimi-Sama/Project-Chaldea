@@ -2,12 +2,14 @@
 //! The launcher of Project Chaldea.
 //!   fgo-launcher-rs [--bin <dir>] [--config <launcher.cfg>] [--lang fr] [--start]      --start presses Play at once (shortcuts)
 //!   fgo-launcher-rs --update-english          only checks and installs the English pack; result in the exit code and on stdout
+//!   fgo-launcher-rs --update                  gets a newer launcher of the chosen channel and puts it in place, without a window
 //!   fgo-launcher-rs --prepare [<folder|archive> | --game=<folder|archive>]  makes the game ready without a window (core/hosted.rs)
+//!       with --with-english, --with-fsr, --with-dlss --accept-nvidia-license: downloads these too
 //!   fgo-launcher-rs --play                    plays without a window of ours, until the game ends
 //!   self-test, starts nothing: --screenshot <png> [--page home|settings|masters|install|credits|loading|preparing] [--tab n] [--size WxH]
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
 use fgo_launcher::{
-    core::{config::{Config, Layout}, english, game, hosted, launch::Stage},
+    core::{config::{Config, Layout}, english, game, hosted, launch::Stage, update::{self, Place}},
     ui::{App, Lang, Page, theme},
 };
 use std::{
@@ -61,10 +63,38 @@ fn main() -> std::process::ExitCode {
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{line}").and_then(|()| out.flush());
     };
+    if args.iter().any(|a| a == "--update") {
+        let Some((place, own)) = Place::own().zip(update::VERSION) else {
+            say("This launcher does not update itself.".into());
+            return 1.into();
+        };
+        let channel = Config::load(&layout).map_or_else(|_| "stable".into(), |cfg| cfg.updates);
+        let done = match place.at_start(own, &channel) {
+            Ok(false) => update::now(&place, own, &channel, &update::Source::default()),
+            other => other.map(|_| None),
+        };
+        return match done {
+            Ok(version) => {
+                say(version.map_or_else(|| format!("{own}: up to date"), |v| format!("{own} -> {v}")));
+                0.into()
+            }
+            Err(e) => {
+                say(format!("No update: {e}"));
+                1.into()
+            }
+        };
+    }
     let joined = args.iter().find_map(|a| a.strip_prefix("--game=").map(PathBuf::from));
     if args.iter().any(|a| a == "--prepare") {
         let source = joined.or(option("--prepare").filter(|a| !a.starts_with("--")).map(PathBuf::from));
-        return if hosted::prepare(source.as_deref(), &layout, &say) { 0.into() } else { 1.into() };
+        let ready = match hosted::Extras::read(&args) {
+            Ok(extras) => hosted::prepare(source.as_deref(), extras, &layout, &say),
+            Err(why) => {
+                say(why);
+                false
+            }
+        };
+        return if ready { 0.into() } else { 1.into() };
     }
     if args.iter().any(|a| a == "--play") {
         return match hosted::play(&layout) {
@@ -84,6 +114,16 @@ fn main() -> std::process::ExitCode {
         _ => Lang::En,
     };
     let shot = option("--screenshot").map(PathBuf::from);
+    /* an update that was downloaded last time, before there is a window */
+    let place = Place::own();
+    if let (Some(place), Some(own), None) = (&place, update::VERSION, &shot) {
+        let channel = Config::load(&layout).map_or_else(|_| "stable".into(), |cfg| cfg.updates);
+        match place.at_start(own, &channel) {
+            Ok(true) if place.restart().is_ok() => return 0.into(),
+            Ok(_) => {}
+            Err(e) => eprintln!("the update could not be put in place: {e}"),
+        }
+    }
     let size = option("--size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]))).unwrap_or([1180.0f32, 720.0]);
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../../packaging/linux/fgo-arcade.png")).unwrap_or_default();
     let viewport = ViewportBuilder::default().with_title("Project Chaldea").with_app_id("fgo-arcade-launcher").with_inner_size(size).with_min_inner_size([960.0, 600.0]).with_icon(icon);
@@ -109,8 +149,10 @@ fn main() -> std::process::ExitCode {
             if let Some(tab) = option("--tab").and_then(|t| t.parse().ok()) {
                 app.set_tab(tab);
             }
+            app.place = place;
             if shot.is_none() {
                 app.check_english(&cc.egui_ctx, false);
+                app.check_update(&cc.egui_ctx);
             }
             if shot.is_none() && starting {
                 app.play();
@@ -124,5 +166,8 @@ fn main() -> std::process::ExitCode {
             })
         })
     });
+    if let Err(e) = &result {
+        eprintln!("the window could not be opened: {e}");
+    }
     if result.is_err() || (shot.is_some() && done.load(Ordering::SeqCst) != 1) { 1.into() } else { 0.into() }
 }

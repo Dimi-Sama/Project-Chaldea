@@ -1,11 +1,17 @@
 # Linux
 
-The program for players needs x86-64, glibc 2.25 or later, a Vulkan 1.3 driver and an X11 or Wayland desktop (it shows itself
+The program for players needs x86-64, glibc 2.34 or later (Ubuntu 22.04, SteamOS 3.4, Debian 12), a Vulkan 1.3 driver and an X11 or Wayland desktop (it shows itself
 through X11 / XWayland). It was tried on a Steam Deck with SteamOS; other systems were not tried yet.
 
 ## Playing
 
-Unpack the archive, open `Project Chaldea`, and give it your game, as `README-FIRST.txt` says. Without a window:
+The AppImage is one file: allow it to run (Properties, Permissions, or `chmod +x`), open it, and give it your game. It adds itself to
+the applications menu. If it says that FUSE is missing, start it with `APPIMAGE_EXTRACT_AND_RUN=1`, or use the archive.
+The launcher updates itself: the AppImage is replaced under the name it has, so shortcuts and Steam keep working.
+Without a window: `--update`.
+
+The archive has the same program: unpack it, open `Project Chaldea`, as `README-FIRST.txt` says. Without a window (with the
+AppImage, write its name instead of `bin/fgo-launcher-rs`):
 
 ```sh
 bin/fgo-launcher-rs --prepare "/path/to/the game's folder or archive"

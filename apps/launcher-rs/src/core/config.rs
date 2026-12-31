@@ -1,6 +1,6 @@
 //! `launcher.cfg`: where things are, plus the few choices the game also edits (language, render mode).
 //! Same file, same keys as the C launcher core (`apps/launcher/launcher_core.c`).
-use super::{hosted, ini::Ini};
+use super::{hosted, ini::Ini, update};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -23,6 +23,8 @@ pub struct Config {
     pub gamepad: String,
     pub language: String,
     pub render_mode: String,
+    /// Which versions the launcher gets by itself (`update::CHANNELS`).
+    pub updates: String,
 }
 
 /// Forward slashes everywhere, as the C core and the runner write them.
@@ -104,6 +106,7 @@ impl Config {
             gamepad: "auto".into(),
             language: "ja".into(),
             render_mode: String::new(),
+            updates: "stable".into(),
         }
     }
 
@@ -134,6 +137,7 @@ impl Config {
         choice("gamepad", GAMEPADS, &mut cfg.gamepad);
         choice("language", LANGUAGES, &mut cfg.language);
         choice("render_mode", RENDER_MODES, &mut cfg.render_mode);
+        choice("updates", update::CHANNELS, &mut cfg.updates);
         if !Path::new(&cfg.image).is_file()
             && let Some(found) = beside(layout)
         {
@@ -162,7 +166,7 @@ impl Config {
         ini.write(&layout.config)
     }
 
-    fn pairs(&self) -> [(&'static str, &str); 9] {
+    fn pairs(&self) -> [(&'static str, &str); 10] {
         [
             ("runner", &self.runner),
             ("image", &self.image),
@@ -173,6 +177,7 @@ impl Config {
             ("gamepad", &self.gamepad),
             ("language", &self.language),
             ("render_mode", &self.render_mode),
+            ("updates", &self.updates),
         ]
     }
 

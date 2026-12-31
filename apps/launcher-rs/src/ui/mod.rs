@@ -12,6 +12,7 @@ use crate::core::{
     launch::{self, Ended, Outcome, Session, Stage, StartError},
     masters::{Master, State, Store},
     settings::Settings,
+    update::{self, Place},
     upscalers::{self, Fetcher, Kind},
 };
 use eframe::egui::{self, Align2, Color32, Context, CursorIcon, Id, Painter, Rect, Sense, Stroke, StrokeKind, Ui, ViewportCommand, WindowLevel, pos2, vec2};
@@ -51,6 +52,7 @@ enum Entry {
     Folder,
     Archive,
     Page(Page),
+    Update,
     Quit,
 }
 
@@ -86,6 +88,9 @@ pub struct App {
     /// The upscaler chosen, since when, and whether its files were asked for.
     chosen: (Option<Kind>, Instant, bool),
     build: (String, Build),
+    /// Where this launcher is, when it may replace itself.
+    pub place: Option<Place>,
+    pub update: update::Updater,
     game: Preparer,
     /// The last preparation result shown as a message.
     game_told: game::Status,
@@ -132,6 +137,8 @@ impl App {
             upscalers_told: upscalers::Status::Idle,
             chosen: (None, Instant::now(), false),
             build: (String::new(), Build::Unreadable),
+            place: None,
+            update: update::Updater::default(),
             game: Preparer::default(),
             game_told: game::Status::Idle,
             preparing_since: Instant::now(),
@@ -235,6 +242,44 @@ impl App {
             _ => {}
         }
         self.upscalers_told = now;
+    }
+    /// Looks for a newer launcher in the channel that is chosen, and downloads it.
+    pub fn check_update(&mut self, ctx: &Context) {
+        if let (Some(place), Some(own)) = (&self.place, update::VERSION) {
+            let ctx = ctx.clone();
+            self.update.start(place.clone(), own, &self.cfg.updates, update::Source::default(), move || ctx.request_repaint());
+        }
+    }
+    /// The version that was downloaded and that the chosen channel has.
+    fn update_ready(&self) -> Option<String> {
+        let update::Status::Ready(v) = self.update.status() else { return None };
+        let beta = update::Version::parse(&v)?.is_beta();
+        (self.cfg.updates == "beta" || (self.cfg.updates == "stable" && !beta)).then_some(v)
+    }
+    fn update_text(&self) -> String {
+        let own = update::VERSION.map_or_else(|| self.tr("version de développement", "development version").into(), |v| format!("v{v}"));
+        let now = match self.update.status() {
+            _ if hosted::hosted() => self.tr("mis à jour par RecompLauncher", "updated by RecompLauncher").into(),
+            _ if self.place.is_none() || self.cfg.updates == "off" => return own,
+            update::Status::Checking => self.tr("recherche…", "checking…").into(),
+            update::Status::UpToDate => self.tr("à jour", "up to date").into(),
+            update::Status::Downloading(v, have, all) => format!("v{v} : {} {} %", self.tr("téléchargement", "downloading"), have * 100 / all.max(1)),
+            update::Status::Ready(v) => format!("v{v} {}", self.tr("sera là au prochain démarrage", "will be there at the next start")),
+            update::Status::Failed(e) => format!("{} {e}", self.tr("mise à jour impossible :", "no update:")),
+            update::Status::Idle => return own,
+        };
+        format!("{own}  ·  {now}")
+    }
+    /// The new launcher takes the place of this one, and is started.
+    fn update_now(&mut self, ctx: &Context) {
+        let Some(place) = self.place.clone().filter(|_| self.session.is_none() && !self.game.busy()) else { return };
+        match place.apply().and_then(|()| place.restart()) {
+            Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Err(e) => {
+                self.update.failed(e.to_string());
+                self.say(format!("{} {e}", self.tr("La mise à jour n'a pas pu être mise en place :", "The update could not be put in place:")), true);
+            }
+        }
     }
     /// The state of one kind of files, in a few words.
     fn upscaler_text(&self, kind: Kind) -> String {
@@ -524,6 +569,7 @@ impl App {
         } else {
             vec![(self.tr("Choisir le dossier du jeu", "Choose the game folder"), Entry::Folder), (self.tr("Choisir une archive (zip, rar, 7z)", "Choose an archive (zip, rar, 7z)"), Entry::Archive)]
         };
+        let update = self.update_ready().map(|v| format!("{} {v}", self.tr("Redémarrer en version", "Restart into version")));
         entries.extend([
             (self.tr("Réglages", "Settings"), Entry::Page(Page::Settings)),
             (self.tr("Masters", "Masters"), Entry::Page(Page::Masters)),
@@ -531,6 +577,9 @@ impl App {
             (self.tr("Crédits", "Credits"), Entry::Page(Page::Credits)),
             (self.tr("Quitter", "Quit"), Entry::Quit),
         ]);
+        if let Some(text) = &update {
+            entries.insert(entries.len() - 1, (text, Entry::Update));
+        }
         self.walk(acts, entries.len());
         let mut run = acts.contains(&Act::Accept).then_some(self.focus);
         let mut y = top + 158.0 * s;
@@ -577,6 +626,7 @@ impl App {
             Some(Entry::Folder) => self.pick(ui.ctx(), false),
             Some(Entry::Archive) => self.pick(ui.ctx(), true),
             Some(Entry::Page(page)) => self.open(page),
+            Some(Entry::Update) => self.update_now(ui.ctx()),
             Some(Entry::Quit) => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
             None => {}
         }
@@ -778,7 +828,7 @@ impl App {
                 }
             }
         }
-        p.text(area.left_bottom() - vec2(0.0, 8.0), Align2::LEFT_BOTTOM, format!("Project Chaldea  ·  launcher {}  ·  Vulkan", env!("CARGO_PKG_VERSION")), body(14.0), DIM);
+        p.text(area.left_bottom() - vec2(0.0, 8.0), Align2::LEFT_BOTTOM, format!("Project Chaldea  ·  {}", self.update_text()), body(14.0), DIM);
     }
 
     fn dialog(&mut self, ui: &mut Ui, full: Rect, acts: &[Act]) {

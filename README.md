@@ -29,12 +29,19 @@ your PC, compiles it, and runs it on a runtime written mostly in Rust, with a Vu
 
 ## Playing
 
-Download it from [the latest release](https://github.com/Dimi-Sama/Project-Chaldea/releases/latest): Windows, Linux / Steam Deck, and the PS5 kit. Then:
+Download it from [the latest release](https://github.com/Dimi-Sama/Project-Chaldea/releases/latest): Windows, Linux / Steam Deck, and the PS5 kit. On Linux take the
+AppImage: one file, nothing to unpack. Then:
 
-1. Unpack it and start the launcher.
+1. Windows: unpack it and start `Project Chaldea.bat`. Linux: allow the AppImage to run (Properties, Permissions) and open it.
 2. Give it your game: the folder, or a zip, rar or 7z. You can also drop it on the window. It is only read, never changed.
 3. The launcher checks that it is version 11.51 and recompiles it for your PC. That takes some minutes, once.
 4. Press Play, and choose or create your Master.
+
+The launcher updates itself in the same folder: your saves, settings and recompiled game stay. In Settings > Language and more you can
+choose Beta to get new things earlier, or Off.
+
+The packages also carry the setup file for [RecompLauncher](https://recomplauncher.com): it asks for your game, recompiles it and
+plays it, without our launcher's window.
 
 On a PS5 that already runs homebrew, your PC makes the PS5 version from the same copy: [docs/PS5.md](docs/PS5.md).
 

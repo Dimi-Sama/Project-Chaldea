@@ -25,8 +25,9 @@ Everything that is written is in the folder "isolated", here:
   settings             isolated\config
   session logs         isolated\sessions
 
-To move to another version, copy that folder "isolated" into the new one. The launcher then says "Prepare the game"
-once more if the new version needs it: it uses the copy it already knows.
+The launcher updates itself in this folder: it downloads a new version from the project's GitHub page and puts it in place
+at the next start. "isolated" is not touched. It then says "Prepare the game" once more if the new version needs it.
+Settings > Language and more > Launcher updates: Stable, Beta or Off.
 
 This is an unofficial fan project. There is no game in this package: you need your own copy. The recompiled game stays
 on your PC; do not give it to others. Licences: the folder "licenses".

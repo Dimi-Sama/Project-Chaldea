@@ -24,6 +24,7 @@ case "${1:-}" in
     *) echo "unknown option: $1" >&2; exit 2 ;;
 esac
 if [ "$mode" = remove ]; then
+    rm -f -- "$data/icons/hicolor/256x256/apps/project-chaldea.png"
     if [ -f "$target" ]; then rm -f -- "$target"; echo "removed $target"; else echo "no entry at $target"; fi
     exit 0
 fi
@@ -32,7 +33,17 @@ fi
 start="$here/bin/start-launcher.sh"   # checks the machine libraries, shows a window when one is missing, then runs the launcher
 [ -x "$start" ] || start="$exe"
 icon="$here/fgo-arcade.png"
-[ -f "$icon" ] || icon=applications-games
+work="$here/bin"
+# An AppImage is mounted somewhere else at every start: the entry names the AppImage itself, and the icon is copied.
+if [ -n "${APPIMAGE:-}" ]; then
+    start="$APPIMAGE"; exe="$APPIMAGE"; work=$(dirname -- "$APPIMAGE")
+    if [ "$mode" = install ] && [ -f "$icon" ]; then
+        mkdir -p -- "$data/icons/hicolor/256x256/apps"
+        cp -- "$icon" "$data/icons/hicolor/256x256/apps/project-chaldea.png"
+    fi
+    icon=project-chaldea
+fi
+[ -f "$icon" ] || [ "$icon" = project-chaldea ] || icon=applications-games
 quoted=$(printf '%s' "$start" | sed 's/[\\"`$]/\\&/g')
 case "$here" in *'
 '*) echo "the package path contains a newline" >&2; exit 2 ;; esac
@@ -43,7 +54,7 @@ Version=1.0
 Name=Project Chaldea
 Comment=Play FGO Arcade with your own game folder
 Exec="$quoted"
-Path=$here/bin
+Path=$work
 Icon=$icon
 Terminal=false
 Categories=Game;

@@ -47,6 +47,7 @@ It is built from Windows with the same LLVM, against a Debian 11 sysroot, so tha
 PLAYER=1 sh scripts/qa/build-linux.sh         the runtime, build/player-linux
 sh scripts/build-launcher-rs.sh linux         the launcher
 sh scripts/linux/package.sh                   the archive that a player gets
+sh scripts/linux/appimage.sh <archive> <out>  the same as one AppImage
 ```
 
 ## The PS5 kit

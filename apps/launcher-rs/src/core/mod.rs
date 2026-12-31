@@ -9,4 +9,5 @@ pub mod masters;
 mod net;
 pub mod ps5;
 pub mod settings;
+pub mod update;
 pub mod upscalers;

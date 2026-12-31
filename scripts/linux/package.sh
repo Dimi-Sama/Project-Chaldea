@@ -177,6 +177,7 @@ tr -d '\015' < "$STAGE/bin/start-launcher.sh" > "$STAGE/bin/start-launcher.sh.lf
 tr -d '\015' < "$STAGE/Project Chaldea.desktop" > "$STAGE/desktop.lf" && mv "$STAGE/desktop.lf" "$STAGE/Project Chaldea.desktop"
 cp "$ROOTU/docs/LINUX.md" "$STAGE/README-LINUX.md"
 cp "$ROOTU/docs/STEAM-DECK.md" "$STAGE/README-STEAM-DECK.md"
+cp "$ROOTU/packaging/recomplauncher/recomplauncher.json" "$STAGE/"
 mkdir -p "$STAGE/share/licenses" && cp "$ROOTU/LICENSE" "$ROOTU/THIRD-PARTY.md" "$STAGE/share/licenses/"
 # shell scripts with LF line ends and the executable bit (the archive records it)
 for f in "$STAGE"/*.sh; do tr -d '\r' < "$f" > "$f.lf" && mv "$f.lf" "$f"; done

@@ -59,11 +59,33 @@ pub fn refusal(p: &Problem) -> String {
     }
 }
 
+/// What the player ticked besides the game itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Extras {
+    pub english: bool,
+    pub fsr: bool,
+    /// Only with NVIDIA's licence accepted by the player: that is what their tick says.
+    pub dlss: bool,
+}
+impl Extras {
+    pub fn read(args: &[String]) -> Result<Self, String> {
+        let has = |name: &str| args.iter().any(|a| a == name);
+        if has("--with-dlss") && !has("--accept-nvidia-license") {
+            return Err("DLSS needs NVIDIA's licence to be accepted first (--accept-nvidia-license).".into());
+        }
+        Ok(Self { english: has("--with-english"), fsr: has("--with-fsr"), dlss: has("--with-dlss") })
+    }
+}
+
 /// Makes the game ready from the player's copy; `say` gets the lines to print. Without a copy: the one used before.
-pub fn prepare(source: Option<&Path>, layout: &Layout, say: &(dyn Fn(String) + Sync)) -> bool {
+pub fn prepare(source: Option<&Path>, extras: Extras, layout: &Layout, say: &(dyn Fn(String) + Sync)) -> bool {
+    let first = !layout.config.is_file();
     match try_prepare(source, layout, say) {
         Ok(built) => {
-            fetch_upscalers(layout, say);
+            if let Ok(cfg) = Config::load(layout) {
+                fetch_english(extras, first, &cfg, layout, say);
+                fetch_upscalers(extras, &cfg, say);
+            }
             say(format!("progress 1 {}", if built { "Ready" } else { "Already built" }));
             true
         }
@@ -73,13 +95,33 @@ pub fn prepare(source: Option<&Path>, layout: &Layout, say: &(dyn Fn(String) + S
         }
     }
 }
-/// The upscaler files this computer can use, as a part of the setup the player asked for: the game's own menu can then offer
-/// them. The game is ready without them, so a failure is only told.
-fn fetch_upscalers(layout: &Layout, say: &(dyn Fn(String) + Sync)) {
-    let Ok(cfg) = Config::load(layout) else { return };
-    for kind in Kind::ALL.into_iter().filter(|k| upscalers::allowed() && k.useful() && upscalers::ready(&cfg, *k).is_none()) {
-        say(format!("progress 0.980 Downloading {}", kind.name()));
-        if let Err(e) = kind.official().download(&cfg, &|_, _| {}) {
+/// The English texts. The first time (they may be in the player's copy already) the game is set to English; later the player's own choice stays.
+fn fetch_english(extras: Extras, first: bool, cfg: &Config, layout: &Layout, say: &(dyn Fn(String) + Sync)) {
+    if !extras.english {
+        return;
+    }
+    let new = first || !english::available(cfg);
+    let last = AtomicU32::new(0);
+    let tell = |s: english::Status| {
+        if let english::Status::Downloading(_, have, all) = s {
+            let part = (have * 100 / all.max(1)) as u32;
+            if last.swap(part, Relaxed) != part {
+                say(format!("progress {:.3} Downloading the English texts, {part} %", 0.97 + 0.0001 * f64::from(part)));
+            }
+        }
+    };
+    let done = english::update(cfg, &english::Source::default(), false, &tell);
+    let saved = if new && english::available(cfg) { Config { language: "en".into(), ..cfg.clone() }.save(Some(cfg), layout) } else { Ok(()) };
+    if let Err(e) = done.map(|_| ()).and(saved) {
+        say(format!("The English texts could not be downloaded, the game works without them: {e}"));
+    }
+}
+/// The upscaler files the player ticked. The game is ready without them, so a failure is only told.
+fn fetch_upscalers(extras: Extras, cfg: &Config, say: &(dyn Fn(String) + Sync)) {
+    let wanted = |k: Kind| if k == Kind::Dlss { extras.dlss } else { extras.fsr };
+    for kind in Kind::ALL.into_iter().filter(|k| wanted(*k) && upscalers::allowed() && k.useful() && upscalers::ready(cfg, *k).is_none()) {
+        say(format!("progress 0.985 Downloading {}", kind.name()));
+        if let Err(e) = kind.official().download(cfg, &|_, _| {}) {
             say(format!("{} could not be downloaded, the game works without it: {e}", kind.name()));
         }
     }

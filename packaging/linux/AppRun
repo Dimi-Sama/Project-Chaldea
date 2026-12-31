@@ -1,0 +1,8 @@
+#!/bin/sh
+# Start of the AppImage. The package is in usr/ and is only read: what is written goes to the player's own folders, or to
+# RECOMPLAUNCHER_DATA when another launcher, which unpacks the AppImage, starts it.
+here=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd -P) || exit 1
+case "${RECOMPLAUNCHER:-} ${1:-}" in
+    1\ *|*\ --*) exec "$here/usr/bin/fgo-launcher-rs" "$@" ;;
+esac
+exec "$here/usr/bin/start-launcher.sh" "$@"

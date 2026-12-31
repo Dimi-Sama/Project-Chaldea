@@ -1,6 +1,6 @@
 //! Settings: rows changed with left / right and saved at once, in the files the in-game menu edits too.
 use super::{App, Page, input::Act, theme::*};
-use crate::core::{config::RENDER_MODES, settings::*, upscalers::{self, Kind}};
+use crate::core::{config::RENDER_MODES, settings::*, update, upscalers::{self, Kind}};
 use eframe::egui::{Align2, CursorIcon, Id, Painter, Rect, Sense, Ui, pos2, vec2};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,6 +22,7 @@ enum Key {
     Volume,
     Language,
     Gamepad,
+    Updates,
 }
 
 struct Row {
@@ -94,10 +95,16 @@ impl App {
                 row(Key::Sound, t("Son du jeu", "Game sound"), on(s.sound), t("Le son original du jeu.", "The game's original sound.")),
                 row(Key::Volume, "Volume", format!("{} %", s.volume), t("Volume du jeu seulement.", "Volume of the game only.")),
             ],
-            _ => vec![
+            _ => {
+                let mut rows = vec![
                 row(Key::Language, t("Langue du jeu", "Game language"), if self.cfg.language == "en" { "English" } else { "日本語 (original)" }.into(), t("Le pack anglais est téléchargé et mis à jour tout seul. Les voix restent en japonais.", "The English pack is downloaded and kept up to date by itself. Voices stay Japanese.")),
                 row(Key::Gamepad, t("Manette", "Controller"), match self.cfg.gamepad.as_str() { "sdl3" => "SDL3", "xinput" => "XInput", "none" => t("Aucune", "None"), _ => t("Automatique", "Automatic") }.into(), t("Automatique reconnaît les manettes Xbox, PlayStation et Switch Pro. Clavier et souris marchent toujours.", "Automatic handles Xbox, PlayStation and Switch Pro controllers. Keyboard and mouse always work.")),
-            ],
+                ];
+                if self.place.is_some() {
+                    rows.push(row(Key::Updates, t("Mises à jour du launcher", "Launcher updates"), match self.cfg.updates.as_str() { "beta" => t("Bêta", "Beta"), "off" => t("Désactivées", "Off"), _ => "Stable" }.into(), t("Téléchargées toutes seules, puis mises en place au démarrage suivant, dans le même dossier. Tes sauvegardes et tes réglages restent. Bêta : les nouveautés plus tôt, avec plus de bugs.", "Downloaded by themselves, then put in place at the next start, in the same folder. Your saves and settings stay. Beta: new things earlier, with more bugs.")));
+                }
+                rows
+            }
         }
     }
 
@@ -132,6 +139,7 @@ impl App {
             Key::Volume => s.volume = s.volume.saturating_add_signed(by * 5).min(100),
             Key::Language => step(crate::core::config::LANGUAGES, &mut self.cfg.language, by),
             Key::Gamepad => step(crate::core::config::GAMEPADS, &mut self.cfg.gamepad, by),
+            Key::Updates => step(update::CHANNELS, &mut self.cfg.updates, by),
         }
         let mut result = Ok(());
         if self.cfg != cfg {
@@ -153,7 +161,7 @@ impl App {
         if self.page != Page::Settings {
             return;
         }
-        let tabs = [self.tr("Image", "Picture"), self.tr("Effets", "Effects"), self.tr("Son", "Sound"), self.tr("Langue et manette", "Language and controller")];
+        let tabs = [self.tr("Image", "Picture"), self.tr("Effets", "Effects"), self.tr("Son", "Sound"), self.tr("Langue et divers", "Language and more")];
         for a in acts {
             match a {
                 Act::PrevTab => self.set_tab((self.tab.min(3) + 3) % 4),
@@ -223,6 +231,9 @@ impl App {
             self.change(key, by);
             if key == Key::Language {
                 self.check_english(ui.ctx(), false);
+            }
+            if key == Key::Updates {
+                self.check_update(ui.ctx());
             }
         }
     }

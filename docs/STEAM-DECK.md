@@ -2,6 +2,9 @@
 
 It runs as a native Linux program, without Proton. Tried in Desktop Mode and in Gaming Mode.
 
+The AppImage is the simple way: in Desktop Mode, allow it to run, open it, give it your game, then in Steam choose Add a Non-Steam Game
+and the AppImage. The archive instead keeps everything in one folder and has the presets below:
+
 1. In Desktop Mode, unpack the archive and start `fgo-steamdeck.sh`. Everything it writes stays in `isolated/` beside it.
 2. Give the launcher your game. The Deck recompiles it once.
 3. For Gaming Mode: Steam, Add a Non-Steam Game, and choose `fgo-steamdeck.sh`. No compatibility tool.

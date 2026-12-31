@@ -37,5 +37,8 @@ Where things are kept (your own folders, never inside the game folder):
   downloaded DLSS file   ~/.local/state/fgo-arcade-portable/upscalers
   shader cache           ~/.cache/fgo-arcade-portable/shaders
 
+The launcher updates itself where it is: it downloads a new version from the project's GitHub page and puts it in place at the
+next start. Your own folders above are not touched. Settings > Language and more > Launcher updates: Stable, Beta or Off.
+
 This package contains no game code and no game files. You need your own copy of the game (version 11.51).
 The scripts in this folder (fgo-check.sh, fgo-play.sh, ...) are engineering tools for diagnostics; you do not need them.

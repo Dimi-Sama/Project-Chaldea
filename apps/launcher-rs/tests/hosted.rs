@@ -1,7 +1,7 @@
 //! Prepared and played by another launcher: what it reads on our output, and where everything is written.
 use fgo_launcher::core::{
     game::{Problem, Status},
-    hosted::{progress, refusal},
+    hosted::{Extras, progress, refusal},
     ini::Ini,
     settings::Settings,
 };
@@ -89,6 +89,24 @@ fn a_crash_is_not_a_success() {
     assert!(p.prepare(&p.0.join("copy")).0);
     let (good, said) = p.run(&["--play"]);
     assert!(!good && said.last().unwrap().contains("Crashed"), "{said:?}");
+}
+
+#[test]
+fn nothing_is_downloaded_or_accepted_for_the_player() {
+    let read = |a: &[&str]| Extras::read(&a.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+    assert_eq!(read(&["--prepare"]), Ok(Extras::default()));
+    assert!(read(&["--prepare", "--with-dlss"]).is_err());
+    let all = Extras { english: true, fsr: true, dlss: true };
+    /* the ticks of their setup screen give what is asked for here, and only NVIDIA's has a licence to accept */
+    let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/recomplauncher/recomplauncher.json")).unwrap();
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut args = vec![];
+    for o in file["prepare"]["options"].as_array().unwrap() {
+        let own: Vec<&str> = o["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+        assert_eq!(o["license"].is_object(), own.contains(&"--accept-nvidia-license"));
+        args.extend(own);
+    }
+    assert_eq!(read(&args), Ok(all));
 }
 
 #[test]
