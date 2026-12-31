@@ -9,7 +9,7 @@ rem where things are on this PC (not in Git): FGO_DEPS, and OPTIONS for more -D 
 if exist "%~dp0local.cmd" call "%~dp0local.cmd"
 if defined FGO_RELEASE set OPTIONS=-DFGO_RELEASE=ON -DBUILD_TESTING=OFF
 if defined FGO_RELEASE if not defined FGO_BUILD set FGO_BUILD=%ROOT%\build\release-windows
-if defined FGO_RELEASE set PROGRAM=--target runtime-diagnostic-boot
+if defined FGO_RELEASE set PROGRAM=--target runtime-diagnostic-boot chaldea_dlss
 if not defined FGO_DEPS set FGO_DEPS=%ROOT:\=/%/build/deps
 set DEPS=%FGO_DEPS%
 if not defined FGO_CLANG set FGO_CLANG=C:/Program Files/LLVM/bin/clang-cl.exe
