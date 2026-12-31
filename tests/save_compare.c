@@ -106,8 +106,8 @@ static void random_master(fgo_local_master *m) {
     memset(m, 0, sizeof *m);
     strcpy(m->name, names[rnd(3) ? rnd(3) : rnd(12)]);
     m->gender = (uint8_t)(rnd(30) ? rnd(2) : rnd(256)); m->registration = (uint8_t)(rnd(5) ? 1 : rnd(3));
-    m->card_count = (uint16_t)(rnd(4) ? rnd(6) : rnd(20) ? rnd(121) : 121 + rnd(9));
-    for (unsigned i = 0; i < 120; ++i) if (i < m->card_count) { m->cards[i].word0 = (uint16_t)(1 + rnd(5)); m->cards[i].word1 = (uint16_t)rnd(2); }
+    m->card_count = (uint16_t)(rnd(4) ? rnd(6) : rnd(20) ? rnd(121) : FGO_LOCAL_MASTER_MAX_CARDS + 1 + rnd(9));
+    for (unsigned i = 0; i < FGO_LOCAL_MASTER_MAX_CARDS; ++i) if (i < m->card_count) { m->cards[i].word0 = (uint16_t)(1 + rnd(5)); m->cards[i].word1 = (uint16_t)rnd(2); }
     if (!rnd(50)) memset(m->name, 'a', sizeof m->name);
 }
 static uint32_t fnv(const uint8_t *p, size_t n) { uint32_t h = 2166136261u; for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 16777619u; } return h; }
@@ -242,7 +242,7 @@ int main(int argc, char **argv) {
     char base[4096]; unsigned long g; fgo_status st;
     if (argc != 2) { fprintf(stderr, "usage: save_compare <absolute scratch directory>\n"); return 2; }
     snprintf(base, sizeof base, "%s/run-%lld-%d", argv[1], (long long)time(NULL), (int)getpid());
-    SAME(sizeof(fgo_profile_info) == 352 && sizeof(fgo_local_master) == 534 && sizeof(fgo_local_issue) == 482);
+    SAME(sizeof(fgo_profile_info) == 352 && sizeof(fgo_local_master) == 54 + 4 * FGO_LOCAL_MASTER_MAX_CARDS && sizeof(fgo_local_issue) == 2 + 4 * FGO_LOCAL_MASTER_MAX_CARDS);
     for (int i = 0; i < 4000; ++i) storage_round();
     printf("format: %lu accepted, %lu refused\n", good, bad); good = bad = 0;
     for (int i = 0; i < 200000; ++i) record_round();

@@ -111,7 +111,7 @@ The game is shown with the English translation by scooby.
 These are numbers from single runs on our own machines, not promises for yours.
 
 **Known**
-- The Present Box, the shop and unlocking costumes do not work yet.
+- In the shop, only "Summon Item Exchange" sells something. The event, Holy Grail Casting and Fatal Cards pages are empty.
 - No multiplayer. It is planned, once the game works properly alone.
 - The first start can take most of a minute on Windows, because its antivirus reads thousands of files.
 - FSR 2 does not work on the PS5.

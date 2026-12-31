@@ -4,6 +4,10 @@
 
 - **QP, materials and Servants are kept.** What you win in a quest is there after the battle and after a restart.
 - **Servants can be enhanced**: levels, skills, ascension and Holy Grails. They kept showing "Communication failed" before.
+- **The shop works**: Shop > Summon Item Exchange sells every enhancement material and Holy Grails for QP, and, in its second tab,
+  the costumes of the Servants that you have. A costume is unlocked as soon as it is bought.
+- **The Present Box works.** There is a gift for a new Master, and one for each quest that you clear; every tenth is a Holy Grail.
+- **A Master can have 3,000 cards.** At 120 cards, no battle could be started any more.
 - **Mash is with your cards after the tutorial.** Saves made before get her back when you log in.
 - **You choose the cards of your deck** among those you have obtained, with their real pictures: press Start then A, or F3. The machine holds 30 cards; take or
   leave each one with a gamepad, the keyboard, the mouse or a finger. When you close the screen, the game loads the new deck at

@@ -19,6 +19,7 @@ static fgo_status mwrite(void *u, const char *key, const void *data, uint64_t by
     return FGO_OK;
 }
 
+enum { FULL = FGO_LOCAL_MASTER_MAX_CARDS };
 int main(void) {
     unsigned checks = 0;
     static fgo_local_master a, b;
@@ -55,18 +56,18 @@ int main(void) {
     memset(&b, 0, sizeof b);
     CHECK(fgo_local_master_load(&s, &b) == FGO_OK && !strcmp(b.name, a.name));
 
-    /* cards: batches of 1..10, total <= 120, nothing changes on refusal */
+    /* cards: batches of 1..10, total <= the limit, nothing changes on refusal */
     memset(c, 0, sizeof c); c[0].word0 = 1; c[0].word1 = 2; c[1].word0 = 0xffff; c[1].word1 = 0;
     CHECK(fgo_local_master_add_cards(&a, c, 0) == FGO_INVALID);
     CHECK(fgo_local_master_add_cards(&a, c, 11) == FGO_INVALID && a.card_count == 0);
     CHECK(fgo_local_master_add_cards(&a, c, 2) == FGO_OK && a.card_count == 2 && a.cards[1].word0 == 0xffff);
-    for (int i = 0; i < 11; ++i) CHECK(fgo_local_master_add_cards(&a, c, 10) == FGO_OK);   /* 2 + 110 = 112 */
-    CHECK(fgo_local_master_add_cards(&a, c, 10) == FGO_INVALID && a.card_count == 112);    /* 122 > 120 */
-    CHECK(fgo_local_master_add_cards(&a, c, 8) == FGO_OK && a.card_count == 120);
+    for (int i = 0; i < FULL / 10 - 1; ++i) CHECK(fgo_local_master_add_cards(&a, c, 10) == FGO_OK);   /* 8 are left */
+    CHECK(fgo_local_master_add_cards(&a, c, 10) == FGO_INVALID && a.card_count == FULL - 8);
+    CHECK(fgo_local_master_add_cards(&a, c, 8) == FGO_OK && a.card_count == FULL);
     CHECK(fgo_local_master_add_cards(&a, c, 1) == FGO_INVALID);
     CHECK(fgo_local_master_save(&s, &a) == FGO_OK && st.writes == 2);
     memset(&b, 0, sizeof b);
-    CHECK(fgo_local_master_load(&s, &b) == FGO_OK && b.card_count == 120 && b.cards[1].word0 == 0xffff);
+    CHECK(fgo_local_master_load(&s, &b) == FGO_OK && b.card_count == FULL && b.cards[1].word0 == 0xffff);
 
     /* corruption: every single-byte change and every truncation is rejected */
     CHECK(fgo_local_master_encode(&a, blob, sizeof blob, &n) == FGO_OK && n == FGO_LOCAL_MASTER_BLOB_MAX - 48 + 6);

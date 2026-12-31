@@ -6,7 +6,8 @@ use crate::{
 use std::ffi::CStr;
 
 pub const KEY: &CStr = c"master.local";
-pub const MAX_CARDS: usize = 120;
+/// The game itself only limits how many cards it draws in one session; a Master may have all of these.
+pub const MAX_CARDS: usize = 3000;
 pub const MAX_BATCH: usize = 10;
 const NAME_CHARS: usize = 12;
 pub const NAME_BYTES: usize = 48;

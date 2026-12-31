@@ -178,7 +178,7 @@ int main(void) {
       CHECK(fgo_sortie_begin(&s, P, 1, 1, 1, drawn, &o) == FGO_INVALID && fgo_sortie_commit(&s, P, drawn, 1, &o) == FGO_INVALID && st.sortie.writes == w); }
     st.sortie.blob[10] ^= 0x40;
 
-    /* a full Master (120 cards) cannot take a sortie card: nothing drawn */
+    /* a full Master cannot take a sortie card: nothing drawn */
     {   static fgo_master_card full[FGO_LOCAL_MASTER_MAX_CARDS];
         for (unsigned i = 0; i < FGO_LOCAL_MASTER_MAX_CARDS; ++i) { full[i].word0 = fgo_summon_catalog[i % fgo_summon_catalog_count].trading_card_id; full[i].word1 = 0; }
         CHECK(put_master(&s2, &other, full, FGO_LOCAL_MASTER_MAX_CARDS) == FGO_OK);

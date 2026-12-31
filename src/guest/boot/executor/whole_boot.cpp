@@ -2658,6 +2658,9 @@ static bool play_answers(cpu_t *s,unsigned rva){
     case 0xb00180:case 0xaf6380:case 0xb031c0:case 0xaf85b0:case 0xb16e00:         /* a battle's start and result */
     case 0xb041a0:case 0xaf9020:case 0xb03f80:case 0xaf8ef0:                       /* a Servant's levels and skills, */
     case 0xb005d0:case 0xaf6710:case 0xb01240:case 0xaf6f40:                       /* ascension and grails */
+    case 0x65b400:case 0xde69f0:case 0xb02340:case 0xaf7b20:case 0xb00bc0:case 0xaf6aa0:         /* the shop */
+    case 0xb01f10:case 0xaf7790:case 0xb04690:case 0xaf9390:case 0xb02fb0:case 0xaf8480: /* the Present Box */
+    case 0xb044c0:case 0xaf9260:                                                   /* a costume */
     case 0x9cdff0:case 0xe4b280:                                                   /* the lottery of a sortie */
     case 0xddf430:case 0x284840:case 0x7e76e0:case 0x7e76a0:case 0x7e7100:         /* a card is issued, the tray */
     case 0xdd9cc0:                                                                 /* the deck's Servants */

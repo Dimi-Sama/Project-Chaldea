@@ -27,7 +27,7 @@ enum {
     FGO_LOCAL_MASTER_VERSION = 1,
     FGO_LOCAL_MASTER_NAME_CHARS = 12,   /* the name-entry screen's limit */
     FGO_LOCAL_MASTER_NAME_BYTES = 48,   /* UTF-8, 4 bytes per character at most */
-    FGO_LOCAL_MASTER_MAX_CARDS = 120,   /* 0x78 slots, 0xde5250 */
+    FGO_LOCAL_MASTER_MAX_CARDS = 3000,  /* ours: the 0x78 slots of 0xde5250 are those of one session, not what a Master owns */
     FGO_LOCAL_MASTER_MAX_BATCH = 10,    /* cards per summon request, 0xde5250 */
     FGO_LOCAL_MASTER_BLOB_MAX = 4 + 4 + 1 + FGO_LOCAL_MASTER_NAME_BYTES + 1 + 1 + 2 + 4 * FGO_LOCAL_MASTER_MAX_CARDS + 4
 };

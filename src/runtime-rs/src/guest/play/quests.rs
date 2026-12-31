@@ -3,10 +3,11 @@
 use super::{
     IMAGE, PLAYER, Play, Turn,
     enhance::{self, REQUESTS, Way},
-    growth, image, number, say, sortie,
+    growth, image, number, present, say, shop, sortie,
 };
 use crate::{
     local_play,
+    local_present::Fate,
     local_quest::{self, Record},
 };
 use std::cell::Cell;
@@ -35,13 +36,28 @@ enum Kind {
     BattleStart,
     BattleResult,
     Enhance(Way),
+    /// What the player may still buy in a shop.
+    Shop,
+    Buy,
+    Presents,
+    /// Presents are taken, or removed.
+    Present(Fate),
+    Costume,
+}
+/// What the player wants done, when it can be.
+enum Order {
+    Enhance(enhance::Order),
+    Buy(shop::Order),
+    Present(present::Order),
+    Costume(shop::Unlock),
 }
 impl Title {
     const fn new(name: &'static str, kind: Kind, table: u64, [ask, look]: [u32; 2], sent: u64, answer: u64) -> Self {
         Self { table: image(table), ask, look, sent, answer, name, kind, asked: Cell::new(false), inside: Cell::new(false), answers: Cell::new(0) }
     }
 }
-pub(super) const fn titles() -> [Title; 8] {
+pub(super) const TITLES: usize = 14;
+pub(super) const fn titles() -> [Title; TITLES] {
     const fn enhance(i: usize) -> Title {
         let (name, way, table, functions, sent, answer) = REQUESTS[i];
         Title::new(name, Kind::Enhance(way), table, functions, sent, answer)
@@ -55,6 +71,12 @@ pub(super) const fn titles() -> [Title; 8] {
         enhance(1),
         enhance(2),
         enhance(3),
+        Title::new("get_shop_product_list", Kind::Shop, 0x140_67b0, [0xb0_2340, 0xaf_7b20], 0xb4, 0x1a0),
+        Title::new("buy_shop_product", Kind::Buy, 0x140_6870, [0xb0_0bc0, 0xaf_6aa0], 0xbc, 0x1b0),
+        Title::new("get_present_box", Kind::Presents, 0x140_62d0, [0xb0_1f10, 0xaf_7790], 0x90, 0x158),
+        Title::new("use_present", Kind::Present(Fate::Taken), 0x140_6390, [0xb0_4690, 0xaf_9390], 0x9c, 0x170),
+        Title::new("remove_present", Kind::Present(Fate::Removed), 0x140_6c30, [0xb0_2fb0, 0xaf_8480], 0x9c, 0x170),
+        Title::new("unlock_spiritual_costume", Kind::Costume, 0x140_6ab0, [0xb0_44c0, 0xaf_9260], 0x88, 0x150),
     ]
 }
 /// What the progress' handler makes of its answer: a status and a code.
@@ -76,7 +98,7 @@ pub(super) fn title(t: Turn, function: u32) -> bool {
     if !(IMAGE..IMAGE + super::IMAGE_BYTES).contains(&manager) || t.get64(manager) != title.table {
         return false;
     }
-    if matches!(title.kind, Kind::Enhance(_)) && !growth::is_kept(t) {
+    if !matches!(title.kind, Kind::Progress | Kind::Points | Kind::BattleStart | Kind::BattleResult) && !growth::is_kept(t) {
         return false;
     }
     if title.ask == function { ask(t, title, manager) } else { answer(t, title, manager) }
@@ -132,11 +154,23 @@ fn answer(t: Turn, title: &Title, manager: u64) -> bool {
     if title.kind == Kind::Progress {
         give_results(t, manager);
     }
-    let order = if let Kind::Enhance(way) = title.kind { enhance::order(t, way, manager) } else { None };
-    let refused = matches!(title.kind, Kind::Enhance(_)) && order.is_none();
+    let order = match title.kind {
+        Kind::Enhance(way) => enhance::order(t, way, manager).map(Order::Enhance),
+        Kind::Buy => shop::order(t, manager).map(Order::Buy),
+        Kind::Present(fate) => present::order(t, manager, fate).map(Order::Present),
+        Kind::Costume => shop::unlock(t, manager).map(Order::Costume),
+        _ => None,
+    };
+    let refused = matches!(title.kind, Kind::Enhance(_) | Kind::Buy | Kind::Present(_) | Kind::Costume) && order.is_none();
     t.set32(manager + title.answer, if refused { 2 } else { 1 }); /* success */
-    if let Some(order) = &order {
-        order.say(t, manager + title.answer);
+    match (&order, title.kind) {
+        (Some(Order::Enhance(order)), _) => order.say(t, manager + title.answer),
+        (Some(Order::Buy(order)), _) => shop::fill(t, manager + title.answer, t.get32(manager + 0x80), Some(order)),
+        (None, Kind::Shop | Kind::Buy) => shop::fill(t, manager + title.answer, t.get32(manager + 0x80), None),
+        (_, Kind::Presents) => present::list(t, manager + title.answer),
+        /* nothing that would make the game print or show a card */
+        (_, Kind::Present(Fate::Taken)) => [4, 8].iter().for_each(|at| t.set32(manager + title.answer + at, u32::MAX)),
+        _ => {}
     }
     let player = || (t.get32(EXPERIENCE), t.get32(MONEY));
     let before = player();
@@ -156,7 +190,12 @@ fn answer(t: Turn, title: &Title, manager: u64) -> bool {
         );
     }
     if let Some(order) = &order {
-        order.carry_out(t);
+        match order {
+            Order::Enhance(order) => order.carry_out(t),
+            Order::Buy(order) => order.carry_out(t),
+            Order::Present(order) => order.carry_out(t),
+            Order::Costume(unlock) => unlock.carry_out(t),
+        }
         growth::store(t.play, t.m.memory);
     }
     t.set32(PLAYER + 8, 0); /* as the original does once it has its answer */

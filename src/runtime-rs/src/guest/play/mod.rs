@@ -8,8 +8,10 @@ mod enhance;
 mod entry;
 mod events;
 mod growth;
+mod present;
 mod quests;
 mod reader;
+mod shop;
 mod shutdown;
 mod sortie;
 mod summon;
@@ -24,6 +26,7 @@ use crate::{
     local_master::Card,
     local_profile::Reader,
     local_quest::Record,
+    local_shop::Good,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -116,10 +119,12 @@ pub struct Play {
     offered: RefCell<Option<Vec<Card>>>,
     /// The results that the game computed for its last battle, until it has taken the answer.
     results: RefCell<Option<Vec<Record>>>,
-    titles: [quests::Title; 8],
+    titles: [quests::Title; quests::TITLES],
     /// When the player's quests are logged.
     quests_logged_at: Cell<u32>,
     growth: growth::State,
+    /// What the shop sells.
+    goods: OnceCell<Vec<Good>>,
     shutdown: shutdown::State,
 }
 impl Play {
@@ -140,6 +145,7 @@ impl Play {
             titles: quests::titles(),
             quests_logged_at: Cell::default(),
             growth: growth::State::default(),
+            goods: OnceCell::new(),
             shutdown: shutdown::State::default(),
         }
     }
@@ -312,6 +318,8 @@ impl Turn<'_> {
             0xaf_6160 => return summon::answer(self),
             0xb0_36f0 => return events::ask(self),
             0xaf_8920 => return events::answer(self),
+            0x65_b400 if play.choices.quests && play.choices.growth => return shop::refresh(self),
+            0xde_69f0 if play.choices.quests && play.choices.growth => return shop::no_help(self),
             0x9c_dff0 => sortie::load_lottery(self),
             0xe4_b280 => return sortie::lottery_text(self),
             0xb1_6e00 if play.choices.quests => quests::capture(self),

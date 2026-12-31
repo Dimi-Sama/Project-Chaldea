@@ -3,7 +3,7 @@
 //! nothing: what the player had stays, and is kept with the Master (`local_growth.rs`).
 use super::{
     super::eh::machine::{Memory, R8, R9, RCX, RDX},
-    PLAYER, Play, Turn, number, say,
+    PLAYER, Play, Turn, number, present, say, shop,
 };
 use crate::{
     local_growth::{self, BAGS, Growth, Servant},
@@ -136,6 +136,15 @@ pub(super) fn give_servant(t: Turn, servant: &Servant) {
 pub(super) fn servant_of(m: Memory, id: u16) -> Option<Servant> {
     nodes(m, SERVANTS)?.into_iter().find(|node| m.get::<u16>(node + 0x20) == id).and_then(|node| servant(m, node))
 }
+/// Where it is noted how far a Servant has a costume.
+pub(super) fn costume(m: Memory, servant: u16, look: u16) -> Option<u64> {
+    let node = nodes(m, SERVANTS)?.into_iter().find(|node| m.get::<u16>(node + 0x20) == servant)?;
+    let (first, end) = (m.get::<u64>(node + 0x28 + 0x70), m.get::<u64>(node + 0x28 + 0x78));
+    if end < first || (end - first) / 8 > MOST_LIST {
+        return None;
+    }
+    (first..end).step_by(8).find(|at| m.get::<u16>(*at) == look).map(|at| at + 4)
+}
 /// Where the amount of a thing in one of the bags is.
 fn amount(m: Memory, bag: usize, id: i32) -> Option<u64> {
     nodes(m, AMOUNTS[bag].0)?.into_iter().find(|node| m.get::<i32>(node + 0x1c) == id).map(|node| node + 0x20)
@@ -150,6 +159,32 @@ pub(super) fn pay(m: Memory, qp: u32, items: &[(usize, i32, i32)]) {
             m.set(at, (m.get::<i32>(at) - n).max(0));
         }
     }
+}
+pub(super) fn held(m: Memory, bag: usize, id: i32) -> i32 {
+    amount(m, bag, id).map_or(0, |at| m.get(at))
+}
+/// The game counts only what the player has had once: the amount goes in as its server would say it.
+pub(super) fn earn(t: Turn, bag: usize, id: i32, n: i32) {
+    let now = [(id, held(t.m.memory, bag, id).saturating_add(n))];
+    set_amounts(t, AMOUNTS[bag], &now);
+}
+/// Gives the game amounts by number, through its own function for a server's.
+fn set_amounts(t: Turn, (tree, take): (u64, u64), amounts: &[(i32, i32)]) {
+    let bytes = 8 * amounts.len() as u64;
+    t.with_room(bytes + 0x20, |room| {
+        let first = room + 0x20;
+        t.write(first, &amounts.iter().flat_map(|(id, amount)| [id.to_le_bytes(), amount.to_le_bytes()].concat()).collect::<Vec<_>>());
+        for (at, value) in [(0, first), (8, first + bytes), (16, first + bytes)] {
+            t.set64(room + at, value);
+        }
+        t.call(take, &[PLAYER, room, tree]);
+    });
+}
+pub(super) fn earn_qp(m: Memory, amount: u32) {
+    m.set(QP, qp(m).saturating_add(amount));
+}
+pub(super) fn qp(m: Memory) -> u32 {
+    m.get(QP)
 }
 /// Whether the player's record is kept at all.
 pub(super) fn is_kept(t: Turn) -> bool {
@@ -171,20 +206,7 @@ pub(super) fn give(t: Turn) {
         t.set32(QP, stored.qp);
         t.set32(FRIEND_POINTS, stored.friend_points);
         t.set32(PRISMS, stored.prisms);
-        for (bag, (tree, take)) in stored.bags.iter().zip(AMOUNTS) {
-            if bag.is_empty() {
-                continue;
-            }
-            let bytes = 8 * bag.len() as u64;
-            t.with_room(bytes + 0x20, |room| {
-                let first = room + 0x20;
-                t.write(first, &bag.iter().flat_map(|(id, amount)| [id.to_le_bytes(), amount.to_le_bytes()].concat()).collect::<Vec<_>>());
-                for (at, value) in [(0, first), (8, first + bytes), (16, first + bytes)] {
-                    t.set64(room + at, value);
-                }
-                t.call(take, &[PLAYER, room, tree]);
-            });
-        }
+        stored.bags.iter().zip(AMOUNTS).filter(|(bag, _)| !bag.is_empty()).for_each(|(bag, to)| set_amounts(t, to, bag));
         stored.servants.iter().for_each(|servant| give_servant(t, servant));
     }
     let Some((now, known)) = read(t.m.memory) else {
@@ -211,6 +233,8 @@ pub(super) fn give(t: Turn) {
         t.pass()
     );
     play.growth.kept.replace(Some(stored));
+    shop::costumes(t);
+    present::count(play, t.m.memory);
 }
 
 /// Lets the game take an answer that says nothing about the player's points, and gives them back.
@@ -221,6 +245,7 @@ pub(super) fn through(t: Turn, take: impl FnOnce()) {
     let points = [QP, FRIEND_POINTS, PRISMS].map(|at| (at, t.get32(at)));
     take();
     points.iter().for_each(|(at, points)| t.set32(*at, *points));
+    present::count(t.play, t.m.memory);
 }
 
 /// The game makes its list of Servants anew from the cards in the deck, all as they were when they were printed. A server
@@ -242,6 +267,7 @@ pub(super) fn deck(t: Turn, function: u32) -> bool {
             back += 1;
         }
     }
+    shop::costumes(t);
     say!(t, "portable.growth.deck {back} of {} Servant(s) are in the deck and have what they had; pass={}", known.len(), t.pass());
     t.answer(result)
 }

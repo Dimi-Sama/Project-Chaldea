@@ -1,7 +1,7 @@
 //! What a player does with their Servants: levels, skills, ascension, Holy Grails. The game asks its server for all of it, and
 //! says in the request what it costs. The rules here are those of the game's own screens for when it runs without a server.
 use super::{Turn, growth, say};
-use crate::local_growth::Servant;
+use crate::{local_growth::Servant, local_shop::GRAIL};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,12 +31,11 @@ const SKILL_STEPS: usize = 5;
 const EXCEEDED: usize = 17;
 const MOST_LIMIT: i32 = 4;
 const MOST_SKILL: i32 = 10;
-/// The player's bags: experience, common, ascension, skills, items.
+/// The player's bags. A Holy Grail is with the things for ascension.
 const EXPERIENCE: usize = 0;
 const COMMON: usize = 1;
 const ASCENSION: usize = 2;
 const SKILL: usize = 3;
-const ITEMS: usize = 4;
 const MOST_KINDS: u64 = 64;
 /// In how many of 100 an enhancement is worth three times, or twice, its experience.
 const TRIPLE: u32 = 1;
@@ -92,8 +91,8 @@ pub(super) fn order(t: Turn, way: Way, manager: u64) -> Option<Order> {
             (word(0xc4), list(t, manager + 0xd0, ASCENSION, &mut price.items) && list(t, manager + 0xe8, COMMON, &mut price.items))
         }
         Way::Grail => {
-            price.qp = word(0xb0);
-            price.items.push((ITEMS, word(0xa8) as i32, 1));
+            price.qp = word(0xa8);
+            price.items.push((ASCENSION, GRAIL, 1));
             (word(0xa4), true)
         }
     };
@@ -144,7 +143,12 @@ pub(super) fn order(t: Turn, way: Way, manager: u64) -> Option<Order> {
                 }
             }
         }
-        Way::Grail => words[EXCEEDED] += 1,
+        Way::Grail => {
+            if words[EXCEEDED] != word(0xac) as i32 {
+                return None;
+            }
+            words[EXCEEDED] += 1;
+        }
     }
     Some(Order { way, servant, price, luck: times })
 }
