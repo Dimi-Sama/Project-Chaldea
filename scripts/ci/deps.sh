@@ -38,10 +38,10 @@ get vulkan-headers-1.3.290.tar.gz 2ad177c0e468ac2eb3db9b5be6b8a18a6730d339378ac6
 get vulkan-headers-1.4.354.tar.gz 4ca3606e57728febf8aef097c9d7ba6c52385955bb4a6dc06fcf9fc3d76541de $gh/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.354.tar.gz
 [ -d vulkan-headers-1.4.354 ] || { mkdir vulkan-headers-1.4.354; tar -xzf download/vulkan-headers-1.4.354.tar.gz -C vulkan-headers-1.4.354; }
 get glslang-windows.zip 82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b $gh/KhronosGroup/glslang/releases/download/16.6.0/glslang-16.6.0-windows-x86_64-release.zip
-[ -d glslang-16.6.0 ] || unzip -qo download/glslang-windows.zip -d glslang-16.6.0
+[ -d glslang-16.6.0 ] || python -m zipfile -e download/glslang-windows.zip glslang-16.6.0
 get fsr2.zip b1f7f5c138a230caa5d40609fa739b239800794604b62a1a667c1e45f2f1e9ad $gh/GPUOpen-Effects/FidelityFX-FSR2/archive/refs/tags/v2.2.1.zip
 F="$D/fidelityfx-fsr2"
-[ -d "$F/FidelityFX-FSR2-2.2.1" ] || unzip -qo download/fsr2.zip -d "$F"
+[ -d "$F/FidelityFX-FSR2-2.2.1" ] || python -m zipfile -e download/fsr2.zip "$F"
 [ -f "$F/generated/vk/ffx_fsr2_rcas_pass_permutations.h" ] || sh "$ROOT/scripts/render/fsr2_build_shaders.sh" "$F/FidelityFX-FSR2-2.2.1" "$F/generated/vk" | grep shader
 part fidelityfx-sdk-2.4.0 $gh/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK 7539ae8b6568ad29ed78a753404351daf3b5cca7 /Kits/FidelityFX/api/include/ /Kits/FidelityFX/upscalers/include/
 part nvidia-dlss-310.9.16 $gh/NVIDIA/DLSS 9981c6350dc58c0ce21f024fd65e31e851c31689 /LICENSE.txt /include/ /lib/Windows_x86_64/x64/ /lib/Linux_x86_64/libnvsdk_ngx.a
