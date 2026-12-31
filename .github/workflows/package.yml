@@ -1,0 +1,86 @@
+name: Package
+
+# Builds, tests and packs one version. Used by dev.yml and beta.yml.
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows and Linux
+    # Visual Studio 2022
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      FGO_CI: 1
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/deps
+            build/recomp-tools-linux
+          key: deps-${{ hashFiles('scripts/ci/deps.sh', 'scripts/fetch-*.sh', 'scripts/linux/build-*.sh', 'scripts/linux/fetch-sysroot.sh', 'cmake/linux-x86_64-clang.cmake') }}
+      - name: Compilers and libraries
+        run: sh scripts/ci/deps.sh
+      - name: Tests of the launcher
+        run: sh scripts/build-launcher-rs.sh test
+      - name: Tests of the recompiler
+        run: sh scripts/build-recomp-rs.sh test --release
+      - name: Build and pack
+        run: FGO_APPIMAGE=0 sh scripts/release.sh ${{ inputs.version }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archives
+          path: build/release-v${{ inputs.version }}/Project-Chaldea-*
+          if-no-files-found: error
+          retention-days: 5
+
+  appimage:
+    name: AppImage
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: archives
+          path: dist
+      - run: sudo apt-get update && sudo apt-get install -y squashfs-tools
+      - name: Make it, and see that it starts
+        run: |
+          set -euo pipefail
+          file=Project-Chaldea-v${{ inputs.version }}-Linux-x86_64
+          sh scripts/linux/appimage.sh "dist/$file.tar.gz" "$PWD/dist/$file.AppImage"
+          cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/dist/$file.AppImage" --appimage-extract > /dev/null
+          squashfs-root/usr/share/recomp/clang --version
+          # without a game it has to say so, and nothing worse
+          said=$(RECOMPLAUNCHER=1 RECOMPLAUNCHER_DATA="$RUNNER_TEMP/data" squashfs-root/AppRun --prepare --game="$RUNNER_TEMP" || true)
+          echo "$said"; grep -q "ago.exe" <<< "$said"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*.AppImage
+          if-no-files-found: error
+          retention-days: 5

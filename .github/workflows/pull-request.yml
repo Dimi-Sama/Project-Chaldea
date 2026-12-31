@@ -1,0 +1,27 @@
+name: Pull request to dev
+
+# A pull request that was opened for another branch is moved to dev. Runs nothing of the pull request.
+on:
+  pull_request_target:
+    types: [opened, reopened, edited]
+    branches-ignore: [dev]
+
+permissions: {}
+
+jobs:
+  move:
+    # dev -> beta and beta or dev -> main are the owner's own
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+      COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+    steps:
+      - run: |
+          set -eu
+          gh api -X PATCH "$PR" -f base=dev > /dev/null
+          gh api "$COMMENTS" -f body="Thanks! Work goes to the branch \`dev\` first, so this pull request now points there. If it shows changes that are not yours, rebase it on \`dev\`." > /dev/null

@@ -19,7 +19,8 @@ Python 3. The other parts are looked for in `build/deps`, or where `FGO_DEPS` sa
 | `vulkan-headers-1.4.354` | newer Vulkan headers, for the FSR 4 module of Linux (`modules/fsr4`) only | KhronosGroup/Vulkan-Headers, v1.4.354 |
 | `nvidia-dlss-310.9.16` | DLSS SDK, for the DLSS module (`modules/dlss`) only; without it the game is built without DLSS | NVIDIA's own release |
 
-Then:
+`sh scripts/ci/deps.sh` fetches and builds all of it (Rust too), checked against fixed SHA-256 sums; LLVM and Visual Studio are yours to
+install. GitHub builds the versions with the same script. Then:
 
 ```
 scripts\qa\build-player.cmd -j 8              the runtime and its tests, build\player-windows

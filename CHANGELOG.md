@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.2 (in work)
+
+- Beta versions are built and published by GitHub from the branch `beta`.
+
 ## 0.1.1 (2026-12-31)
 
 - **RecompLauncher support** on Windows and Linux: it asks for your game, recompiles it and starts it. The English texts, FSR 4.1

@@ -47,3 +47,4 @@ Thumbs.db
 scripts/qa/local.cmd
 scripts/qa/local.sh
 scripts/git/private.txt
+scripts/git/last-dev.txt

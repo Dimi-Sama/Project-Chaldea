@@ -1,3 +1,4 @@
+<!-- Pull requests go to the branch dev. -->
 **What changes, and why**
 
 **What was tried or measured in the game, and on which PC**

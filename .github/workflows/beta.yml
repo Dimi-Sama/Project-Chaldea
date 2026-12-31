@@ -1,0 +1,71 @@
+name: Beta
+
+# Every push to the branch beta becomes a pre-release: v<.github/beta-version>-beta.<n>. Launchers on Stable never see it.
+on:
+  push:
+    branches: [beta]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: next
+        run: |
+          set -euo pipefail
+          base=$(tr -d ' \r\n' < .github/beta-version)
+          [[ $base =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::.github/beta-version is not a version"; exit 1; }
+          if git rev-parse -q --verify "refs/tags/v$base" > /dev/null; then
+            echo "::error::v$base is released already: raise .github/beta-version first."; exit 1
+          fi
+          if git tag --points-at HEAD | grep -q -- "-beta\."; then
+            echo "::error::This commit is a beta already."; exit 1
+          fi
+          last=$(git tag -l "v$base-beta.*" | sed 's/.*-beta\.//' | sort -n | tail -1)
+          python3 scripts/ci/notes.py "$base-beta.$(( ${last:-0} + 1 ))"
+          echo "version=$base-beta.$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: version
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  publish:
+    needs: [version, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish it whole, or not at all
+        run: |
+          set -euo pipefail
+          for end in Windows-x64.zip Linux-x86_64.tar.gz Linux-x86_64.AppImage; do test -s "dist/Project-Chaldea-v$VERSION-$end"; done
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
+          python3 scripts/ci/notes.py "$VERSION" > notes.md
+          gh release create "v$VERSION" dist/* --draft --prerelease --target "$GITHUB_SHA" --title "Project Chaldea v$VERSION" --notes-file notes.md
+          gh release edit "v$VERSION" --draft=false --prerelease --latest=false

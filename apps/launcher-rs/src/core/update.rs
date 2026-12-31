@@ -20,7 +20,10 @@ use std::{
 
 pub const CHANNELS: &[&str] = &["stable", "beta", "off"];
 /// The version of a released launcher; a build of one's own has none, and never replaces itself.
-pub const VERSION: Option<&str> = option_env!("CHALDEA_VERSION");
+pub const VERSION: Option<&str> = match option_env!("CHALDEA_VERSION") {
+    Some(v) if !v.is_empty() => Some(v),
+    _ => None,
+};
 const FOLDER: &str = ".chaldea-update";
 /// More than any version has, so that a wrong answer does not fill the disk.
 const MOST: u64 = 600 << 20;

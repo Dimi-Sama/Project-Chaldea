@@ -13,6 +13,14 @@ launcher; `stderr.txt` is the useful one. Look at it before you send it: it can 
 
 ## A change
 
+Pull requests go to the branch **`dev`**, and start from it.
+
+| Branch | What |
+| --- | --- |
+| `dev` | Where the work happens. Every push is built and tested |
+| `beta` | What players on the Beta channel get: a push to it publishes the next `-beta.N` |
+| `main` | The last stable version |
+
 1. Build it as in [docs/BUILDING.md](docs/BUILDING.md), and run the tests.
 2. New code is in Rust, with a test. When a C or C++ module is replaced, keep the old one and let a test run both side by side
    (`tests/*_compare.*`); `src/runtime-rs/README.md` lists what is done.
