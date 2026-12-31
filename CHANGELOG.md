@@ -1,6 +1,6 @@
 # Changes
 
-## 0.1.2 (in work)
+## 0.1.2 (2026-12-31)
 
 - **QP, materials and Servants are kept.** What you win in a quest is there after the battle and after a restart.
 - **Servants can be enhanced**: levels, skills, ascension and Holy Grails. They kept showing "Communication failed" before.
