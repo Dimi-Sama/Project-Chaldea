@@ -94,6 +94,9 @@ pub mod key {
     pub const SPACE: u32 = 0x2c;
     pub const F1: u32 = 0x3a;
     pub const F2: u32 = 0x3b;
+    pub const F3: u32 = 0x3c;
+    pub const C: u32 = 0x06;
+    pub const N: u32 = 0x11;
     pub const HOME: u32 = 0x4a;
     pub const PAGE_UP: u32 = 0x4b;
     pub const DELETE: u32 = 0x4c;

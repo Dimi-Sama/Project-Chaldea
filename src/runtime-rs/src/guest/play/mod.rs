@@ -19,6 +19,7 @@ use crate::{
     Status,
     blob::{ArcadeStorage, Result},
     boot_files::Files,
+    card_box,
     local_event::Quest,
     local_master::Card,
     local_profile::Reader,
@@ -353,6 +354,7 @@ pub mod ffi {
             };
             let play = Box::new(Play::new(*host, choices));
             summon::read_pool(&play);
+            card_box::connect((*host).storage, (*host).files, (*host).files_lock);
             Box::into_raw(play)
         }
     }
@@ -361,6 +363,7 @@ pub mod ffi {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn fgo_play_destroy(play: *mut Play) {
         if !play.is_null() {
+            card_box::disconnect();
             // SAFETY: the caller's.
             drop(unsafe { Box::from_raw(play) });
         }

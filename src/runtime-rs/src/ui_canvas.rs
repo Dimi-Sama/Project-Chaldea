@@ -79,7 +79,8 @@ impl<'a> Canvas<'a> {
         let at = y as usize * self.stride + x as usize;
         &mut self.px[at..at + w as usize]
     }
-    fn clear(&mut self, color: u32) {
+    /// Every pixel, whatever was there.
+    pub fn clear(&mut self, color: u32) {
         for y in 0..self.h {
             let w = self.w;
             self.row(y, 0, w).fill(color);
@@ -105,7 +106,31 @@ impl<'a> Canvas<'a> {
         }
     }
     pub fn fill(&mut self, area: Rect, color: u32) {
+        if color >> 24 == 255 {
+            let Some(r) = self.clip(area) else { return };
+            (r.y..r.y + r.h).for_each(|y| self.row(y, r.x, r.w).fill(color));
+            return;
+        }
         self.paint(area, color, |_, _| 255);
+    }
+    /// A premultiplied picture of rows of `w` pixels, at `light` of 256 of its colours.
+    pub fn image(&mut self, x: i32, y: i32, w: i32, px: &[u32], light: u32) {
+        if w <= 0 {
+            return;
+        }
+        let Some(r) = self.clip(rect(x, y, w, px.len() as i32 / w)) else { return };
+        for at in r.y..r.y + r.h {
+            let from = (at - y) as usize * w as usize + (r.x - x) as usize;
+            for (pixel, &color) in self.row(at, r.x, r.w).iter_mut().zip(&px[from..]) {
+                let dim = |two: u32| (two * light >> 8) & 0x00ff_00ff;
+                let color = dim(color & 0x00ff_00ff) | (dim(color >> 8 & 0xff) | color >> 8 & 0x00ff_0000) << 8;
+                match color >> 24 {
+                    255 => *pixel = color,
+                    0 => {}
+                    _ => blend(pixel, color, 255),
+                }
+            }
+        }
     }
     pub fn round(&mut self, area: Rect, radius: f32, color: u32) {
         if radius < 0.5 {
@@ -123,7 +148,13 @@ impl<'a> Canvas<'a> {
         let inside = (radius - thickness).max(0.0);
         let edges @ [x0, y0, x1, y1] = area.edges();
         let inner = [x0 + thickness, y0 + thickness, x1 - thickness, y1 - thickness];
-        self.paint(area, color, |px, py| covered(round_cover(px, py, edges, radius) - round_cover(px, py, inner, inside)));
+        /* the middle has nothing of it: only the four sides are gone through */
+        let side = (radius.max(thickness).ceil() as i32 + 2).min(area.h / 2);
+        let wide = (thickness.ceil() as i32 + 2).min(area.w / 2);
+        let Rect { x, y, w, h } = area;
+        for part in [rect(x, y, w, side), rect(x, y + h - side, w, side), rect(x, y + side, wide, h - 2 * side), rect(x + w - wide, y + side, wide, h - 2 * side)] {
+            self.paint(part, color, |px, py| covered(round_cover(px, py, edges, radius) - round_cover(px, py, inner, inside)));
+        }
     }
     /// A shape that depends on the distance from its centre alone.
     fn radial(&mut self, cx: f32, cy: f32, r: f32, color: u32, shape: impl Fn(f32) -> u32) {
@@ -298,6 +329,10 @@ impl Iterator for Codes<'_> {
         self.0 = &self.0[used..];
         Some((code, used))
     }
+}
+/// Every character of `text` can be drawn.
+pub fn drawable(text: &str) -> bool {
+    text.chars().all(|c| matches!(c, ' ' | '\u{a0}' | '\u{3000}') || glyph_index(c.into()).is_some())
 }
 fn glyph_index(code: u32) -> Option<usize> {
     GLYPHS.binary_search_by_key(&code, |g| g.code).ok()

@@ -2,6 +2,7 @@
 use crate::{
     Status,
     blob::{ArcadeStorage, Blobs, Result},
+    card_box::{self, Choice},
     local_issue::Ledger,
     local_master::{Card, Master},
 };
@@ -41,7 +42,10 @@ pub fn load(store: &dyn Blobs, profile_id: u32) -> Result<Deck> {
     /* a ledger with a card the Master does not own is damaged or another Master's */
     let ledger = Ledger::load(store).ok().filter(|l| l.belongs_to(&master)).ok_or(Status::Invalid)?;
     let mut deck = Deck { issued: ledger.count.into(), owned: master.card_count.into(), ..Deck::default() };
-    for (i, (to, &card)) in (0..).zip(deck.cards.iter_mut().zip(ledger.cards())) {
+    /* those that the player put in the tray */
+    let tray = card_box::tray(ledger.cards(), Choice::load(store).ok().as_ref());
+    for (to, place) in deck.cards.iter_mut().zip(tray) {
+        let (i, card) = (place as u16, ledger.cards()[place]);
         *to = DeckCard { card, issue_index: i, serial: serial(profile_id, i, card) };
         deck.count += 1;
     }

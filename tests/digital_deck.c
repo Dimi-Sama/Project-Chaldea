@@ -127,7 +127,7 @@ int main(void) {
       st.master.blob[st.master.bytes / 2] ^= 0x5a;
       CHECK(st.master.writes == mw && st.issue.writes == iw); }
 
-    /* more issued cards than one read takes: the first thirty in issue order, the totals reported */
+    /* more issued cards than one read takes: the newest thirty in issue order, the totals reported */
     { static fgo_master_card many[40]; unsigned n = 0;
       for (uint16_t id = 1; n < 40 && id < 4000; ++id) { fgo_master_card k = {id, 0}; if (fgo_summon_words_fit(k.word0, k.word1)) many[n++] = k; }
       CHECK(n == 40);
@@ -138,7 +138,7 @@ int main(void) {
         st.master.present = 0; CHECK(fgo_local_master_save(&s, &m) == FGO_OK); }
       CHECK(put_ledger(&st, many, 40) == FGO_OK);
       CHECK(fgo_digital_deck_load(&s, 7, &d) == FGO_OK && d.count == FGO_DIGITAL_DECK_MAX_CARDS && d.issued == 40 && d.owned == 40);
-      for (unsigned i = 0; i < d.count; ++i) CHECK(d.cards[i].card.word0 == many[i].word0 && d.cards[i].issue_index == i);
+      for (unsigned i = 0; i < d.count; ++i) CHECK(d.cards[i].card.word0 == many[i + 10].word0 && d.cards[i].issue_index == i + 10);
       for (unsigned i = 1; i < d.count; ++i) CHECK(memcmp(d.cards[i].serial, d.cards[i - 1].serial, 12)); }
 
     printf("digital_deck: %u checks passed\n", checks);

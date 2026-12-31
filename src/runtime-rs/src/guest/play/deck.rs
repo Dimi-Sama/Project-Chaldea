@@ -2,8 +2,7 @@
 //! party screen holds the issued ones. The game checks, sorts and resolves them itself.
 use super::{Turn, few, image, say};
 use crate::{
-    Status,
-    digital_deck,
+    Status, card_box, digital_deck,
     local_issue::{self, Outcome},
 };
 
@@ -123,6 +122,7 @@ fn cards(t: Turn) -> bool {
         say!(t, "portable.deck.read no cards presented: {why} (status {}); pass={pass}", e as u32);
     }
     let deck = deck.unwrap_or_default();
+    card_box::was_read(deck.count, deck.issued);
     play.count(|c| (c.deck_reads, c.deck_cards, c.deck_issued, c.deck_owned) = (c.deck_reads.wrapping_add(1), 0, deck.issued, deck.owned));
     t.clear(list, 16);
     let head = t.call(0x56_f110, &[list, 0, 0]);
@@ -177,7 +177,7 @@ fn cards(t: Turn) -> bool {
         counts.deck_cards,
         deck.issued,
         deck.owned,
-        if deck.issued > deck.count { "; one read takes the first 30" } else { "" }
+        if deck.issued > deck.count { "; one read takes 30" } else { "" }
     );
     t.answer(list)
 }

@@ -864,7 +864,7 @@ static int play_digital_deck(cpu_t *s,unsigned rva){
     }
     R64(RSP)=sp;
     play_log("portable.deck.read #%u: %u card(s) presented to the original deck manager (issued %u, owned %u%s); pass=%u",st.deck_reads,st.deck_cards,deck.issued,deck.owned,
-          deck.issued>deck.count?"; one read takes the first 30":"",(u32)pass);
+          deck.issued>deck.count?"; one read takes 30":"",(u32)pass);
     R64(RAX)=out;R64(RSP)+=8;return 1;
 }
 extern "C" fgo_play *fgo_play_create(const fgo_play_host *host,const fgo_play_choices *choices){

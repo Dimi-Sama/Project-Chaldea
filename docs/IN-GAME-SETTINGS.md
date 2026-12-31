@@ -7,6 +7,9 @@ unchanged.
 
 * **F1** on the keyboard, or **Start** (Menu ☰ / Options) on a gamepad. **F2** cycles the FPS counter
   (off → compact → advanced) without opening the menu.
+* **F3**, or **Start** then **A**: the cards of your deck, with their pictures. **A / Enter** takes a card or leaves it out, **LB / RB** or
+  **Tab** filter, **Y / N** leaves the choice to the game (Mash and the newest cards), **X / C** clears it, **B / Escape** is done. A finger
+  or the mouse works too. The machine reads at most 30 cards; the choice is saved with the Master and used at the next Load Deck.
 * In the menu: **D-pad / left stick** or **arrow keys** move and change, **A / Enter** change or press a button,
   **LB / RB** or **Tab** switch pages, **Y** Apply (save), **X** this page's defaults, **B / Escape / Start / F1** close.
   Mouse and touch: click a page, a row (left third of a value steps back) or a button; outside the panel closes it.

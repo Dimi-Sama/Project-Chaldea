@@ -40,7 +40,9 @@ enum { KEYS = 8, ROOM = 14000 };
 typedef struct { char key[KEYS][32]; uint8_t data[KEYS][ROOM]; uint64_t bytes[KEYS]; int used, fail_read, fail_write; unsigned reads, writes; } memory;
 static memory ma, mb;
 static fgo_status mem_read(void *u, const char *key, void *out, uint64_t capacity, uint64_t *bytes) {
-    memory *m = u; ++m->reads;
+    memory *m = u;
+    if (!strcmp(key, "cards.local")) return FGO_UNAVAILABLE; /* the choice of the deck: only the Rust version has one */
+    ++m->reads;
     if (m->fail_read) return (fgo_status)m->fail_read;
     for (int i = 0; i < m->used; ++i) if (!strcmp(m->key[i], key)) { if (m->bytes[i] > capacity) return FGO_INVALID; memcpy(out, m->data[i], (size_t)m->bytes[i]); *bytes = m->bytes[i]; return FGO_OK; }
     return FGO_UNAVAILABLE;

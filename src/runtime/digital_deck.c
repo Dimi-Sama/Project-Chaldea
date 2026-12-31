@@ -27,7 +27,24 @@ fgo_status fgo_digital_deck_load(const fgo_arcade_storage *s, uint32_t id, fgo_d
             fgo_local_issue_count(&l, &l.cards[i]) > fgo_local_master_owned(&m, &l.cards[i])) return FGO_INVALID;
     out->owned = m.card_count;
     out->issued = l.count;
-    for (unsigned i = 0; i < l.count && out->count < FGO_DIGITAL_DECK_MAX_CARDS; ++i) {
+    /* what does not fit stays out: Mash and the newest cards are read, one of each before the copies, in issue order
+       (the choice of the player is the Rust version's alone: src/runtime-rs/src/card_box.rs) */
+    uint8_t in[FGO_LOCAL_MASTER_MAX_CARDS] = {0};
+    unsigned room = FGO_DIGITAL_DECK_MAX_CARDS, first = l.count;
+    if (l.count <= room) memset(in, 1, l.count);
+    else {
+        for (unsigned i = l.count; i-- > 0;) if (l.cards[i].word0 == 130) first = i;
+        if (first < l.count) in[first] = 1, --room;
+        for (int copies = 0; copies < 2; ++copies)
+            for (unsigned i = l.count; i-- > 0 && room;) {
+                int again = 0;
+                if (first < l.count) again = l.cards[first].word0 == l.cards[i].word0 && l.cards[first].word1 == l.cards[i].word1;
+                for (unsigned j = i + 1; j < l.count && !again; ++j) again = l.cards[j].word0 == l.cards[i].word0 && l.cards[j].word1 == l.cards[i].word1;
+                if (!in[i] && (copies || !again)) in[i] = 1, --room;
+            }
+    }
+    for (unsigned i = 0; i < l.count; ++i) {
+        if (!in[i]) continue;
         fgo_digital_card *c = &out->cards[out->count++];
         c->card = l.cards[i];
         c->issue_index = (uint16_t)i;

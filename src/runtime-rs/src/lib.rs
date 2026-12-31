@@ -22,7 +22,9 @@ pub mod gamepad;
 pub mod graphics;
 #[cfg(feature = "engine")]
 pub mod guest;
+pub mod card_box;
 pub mod card_master;
+pub mod card_pictures;
 pub mod host;
 mod host_date;
 pub mod language_pack;
@@ -42,6 +44,8 @@ pub mod native;
 pub mod network_state;
 #[cfg(feature = "engine")]
 pub mod overlay;
+#[cfg(feature = "engine")]
+mod overlay_cards;
 #[cfg(feature = "engine")]
 pub mod pc_frontend;
 #[cfg(feature = "engine")]

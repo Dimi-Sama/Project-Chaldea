@@ -4,9 +4,11 @@
 use crate::{
     guest::places::{Place, SCREEN},
     touch_focus::{Asked, Finger, Focus},
+    card_box,
     drs_controller::{mode_name, reason_name},
     engine::{Cue, FOCUS_GAINED, FOCUS_LOST, HostEvent, KEY_DOWN, Layer, POINTER_DOWN, POINTER_MOVE, POINTER_RESET, POINTER_UP, Picture, Pointer, Temporal},
     game_input::{Bindings, Direction, Pad, Repeat, key, key_name, pad},
+    overlay_cards::Cards,
     settings_store::{DISPLAY, DLSS, FSR_SDK, FSR1, FSR2, Key, NOW, RESTART, Settings, Text, apply_class},
     ui_canvas::{Font, LEFT, RIGHT, rect, rgba},
 };
@@ -125,6 +127,8 @@ enum Kind {
     Preset,
     Info(Vec<u8>),
     Live(Live),
+    /// The screen of the cards.
+    Cards,
     /// The one that returns to the main menu, or the one that quits; both ask twice.
     Action { returns: bool, armed: bool },
 }
@@ -252,11 +256,14 @@ pub struct Overlay {
     /// None: the game uses the key.
     menu_key: Option<u32>,
     fps_key: Option<u32>,
+    cards_key: Option<u32>,
     start_bound: bool,
     back_bound: bool,
     trigger_bound: bool,
 
     open: bool,
+    /// The screen of the cards, instead of the menu.
+    cards: Option<Box<Cards>>,
     tab: usize,
     /// `items.len()`: the buttons.
     row: usize,
@@ -332,6 +339,12 @@ impl Overlay {
 
     fn build_page(&mut self) {
         self.items = match TABS[self.tab] {
+            /* first, where the menu opens: Start, then A */
+            "Graphics" if self.has_cards() => {
+                let mut page = vec![item("Cards of your deck", Kind::Cards)];
+                page.extend(self.graphics_page());
+                page
+            }
             "Graphics" => self.graphics_page(),
             "Display" => self.display_page(),
             "Advanced" => self.advanced_page(),
@@ -477,6 +490,7 @@ impl Overlay {
             Kind::Preset => preset_of(s).map_or("Custom", |p| PRESETS[p].0).into(),
             Kind::Info(value) => return cut(value.clone(), room),
             Kind::Live(live) => self.live_text(*live).into(),
+            Kind::Cards => "choose...".into(),
             Kind::Action { armed, .. } => if *armed { "activate again" } else { "activate twice" }.into(),
         };
         cut(value.into_owned().into(), room)
@@ -610,6 +624,7 @@ impl Overlay {
         /* the value that changed, or how the change applies */
         let changed = match &item.kind {
             Kind::Info(_) | Kind::Live(_) => return,
+            Kind::Cards => return self.open_cards(),
             &Kind::Action { returns, .. } => return self.ask_twice(returns),
             Kind::Choice(key, values) => {
                 let at = values.iter().position(|(v, _)| *v == next[*key]).unwrap_or(0);
@@ -771,6 +786,43 @@ impl Overlay {
         _ = self.focus.stop();
     }
 
+    /* ---- the screen of the cards ---- */
+
+    fn has_cards(&self) -> bool {
+        !self.no_layers && card_box::connected()
+    }
+    fn open_cards(&mut self) {
+        let cards = self.has_cards().then(Cards::open).flatten();
+        if cards.is_none() {
+            self.cue(Cue::Error);
+            let why = "Your cards can be chosen here once you play with your Master.";
+            return if self.open { self.say(why) } else { self.toast(why) };
+        }
+        if self.open {
+            self.close(false);
+        } else {
+            self.open_menu(); /* the game lets go of what it holds */
+            self.open = false;
+        }
+        self.events.retain(|e| !matches!(e, Event::Cue(_)));
+        (self.cards, self.toast_until) = (cards.map(Box::new), 0);
+    }
+    /// After the screen of the cards was used.
+    fn after_cards(&mut self) {
+        let Some(cards) = &mut self.cards else { return };
+        self.events.extend(cards.cues.drain(..).map(Event::Cue));
+        if cards.closed {
+            let farewell = cards.farewell();
+            self.cards = None;
+            if let Some(text) = farewell {
+                self.toast(text);
+            }
+        }
+    }
+    fn toast(&mut self, text: impl Into<String>) {
+        (self.toast_text, self.toast_until, self.toast_drawn) = (text.into().into(), self.now.wrapping_add(6_000_000_000), false);
+    }
+
     /* ---- input: true when the overlay used it ---- */
 
     fn key(&mut self, kind: u32, code: u32) -> bool {
@@ -778,6 +830,17 @@ impl Overlay {
             return false; /* the game's focus state stays its own */
         }
         let down = kind == KEY_DOWN;
+        if let Some(cards) = &mut self.cards {
+            if down {
+                cards.key(if self.menu_key == Some(code) { key::ESCAPE } else { code });
+                self.after_cards();
+            }
+            return true;
+        }
+        if down && self.cards_key == Some(code) && self.has_cards() {
+            self.open_cards();
+            return true;
+        }
         if down && self.menu_key == Some(code) {
             if self.open { self.close(false) } else { self.open_menu() }
             return true;
@@ -841,6 +904,11 @@ impl Overlay {
         }
     }
     fn pointer(&mut self, e: Pointer) -> bool {
+        if let Some(cards) = &mut self.cards {
+            cards.pointer(e);
+            self.after_cards();
+            return true;
+        }
         if !self.open {
             match e.kind {
                 POINTER_DOWN => {
@@ -895,7 +963,13 @@ impl Overlay {
         let pressed = held & !self.pad_before;
         self.pad_before = held;
         self.suppress &= pad.buttons;
-        if self.open {
+        if let Some(cards) = &mut self.cards {
+            cards.pad(now, pad, pressed);
+            self.after_cards();
+            if self.cards.is_none() {
+                self.suppress |= pad.buttons;
+            }
+        } else if self.open {
             self.pad_in_menu(now, pad, pressed);
         } else if pressed & pad::START != 0 && self.edit[Key::MenuOnStart] != 0 && !self.start_bound {
             self.open_menu();
@@ -1368,6 +1442,9 @@ impl Overlay {
         let (right, bottom) = (view_w as i32, view_h as i32);
         let margin = (12.0 * k + self.edit[Key::SafeArea] as f32 / 100.0 * view_w.min(view_h) as f32) as i32;
         let mut layers = Vec::with_capacity(LAYERS);
+        if let Some(cards) = &mut self.cards {
+            layers.extend(cards.present(s.now_ns, view, k));
+        }
         if self.edit[Key::FpsOverlay] != 0 {
             if std::mem::take(&mut self.text_due) {
                 self.lines = self.counter_lines().into_iter().map(|l| cut(l.into(), 128)).collect();
@@ -1385,12 +1462,16 @@ impl Overlay {
             let hint = if self.menu_key.is_none() { "Settings: Start" } else if start { "Settings: F1 or Start" } else { "Settings: F1" };
             (self.toast_text, self.toast_until, self.toast_drawn) = (hint.into(), s.now_ns.wrapping_add(5_000_000_000), false);
         }
+        if let Some((read, issued)) = card_box::left_out() {
+            let how = if cfg!(fgo_ps5) { "" } else { "F3, or " };
+            self.toast(format!("{read} of your {issued} cards are in the deck. Choose them: {how}Start then A."));
+        }
         if self.toast_until == u64::MAX {
             self.toast_until = s.now_ns.wrapping_add(12_000_000_000);
         }
         if s.now_ns >= self.toast_until {
             self.toast_text.clear();
-        } else if !self.toast_text.is_empty() && !self.open {
+        } else if !self.toast_text.is_empty() && !self.open && self.cards.is_none() {
             if !self.toast_drawn {
                 self.draw_toast();
             }
@@ -1408,14 +1489,14 @@ impl Overlay {
             layers.extend(self.menu.at(l.x, l.y));
         }
         let hold = self.pad_before & pad::LEFT_TRIGGER != 0 && self.edit[Key::TouchHoldLt] != 0 && !self.trigger_bound;
-        if !self.open && self.edit[Key::TouchEnabled] != 0 && (self.pointer_mode || hold || self.pointer_shown()) {
+        if !self.open && self.cards.is_none() && self.edit[Key::TouchEnabled] != 0 && (self.pointer_mode || hold || self.pointer_shown()) {
             if self.cursor_pressed != Some(self.touch_down) {
                 self.draw_cursor(self.touch_down);
             }
             let at = |i: usize| (self.touch[i] * (view[i] - 1) as f32) as i32 - self.cursor.w / 2;
             layers.extend(self.cursor.at(at(0), at(1)));
         }
-        if !self.open && !self.pointer_mode && !hold && self.edit[Key::TouchEnabled] != 0 {
+        if !self.open && self.cards.is_none() && !self.pointer_mode && !hold && self.edit[Key::TouchEnabled] != 0 {
             self.draw_focus(view, &mut layers);
         }
         if self.no_layers {
@@ -1463,7 +1544,7 @@ impl Overlay {
                     }
                 }
                 if by != 0 {
-                    self.change(if matches!(self.items[index].kind, Kind::Action { .. }) { 1 } else { by });
+                    self.change(if matches!(self.items[index].kind, Kind::Action { .. } | Kind::Cards) { 1 } else { by });
                 }
             }
             2 if index < BUTTONS.len() => {
@@ -1484,7 +1565,7 @@ impl Overlay {
     }
     /// What the overlay shows, for tests.
     fn describe(&self) -> Vec<u8> {
-        let mut out = b"menu closed".to_vec();
+        let mut out = self.cards.as_ref().map_or("menu closed".into(), |c| c.describe()).into_bytes();
         if self.open {
             out = format!("menu page={} row={}", TABS[self.tab], self.row).into();
             if let Some(item) = self.items.get(self.row) {
@@ -1652,7 +1733,7 @@ pub(crate) mod ffi {
                         Kind::Info(_) | Kind::Live(_) => 0,
                         Kind::Choice(..) | Kind::TextChoice(..) | Kind::Preset => 1,
                         Kind::Range { .. } => 2,
-                        Kind::Action { .. } => 3,
+                        Kind::Action { .. } | Kind::Cards => 3,
                     },
                     apply: o.class(item) as u8,
                     restart_changed: o.waits(item).into(),
@@ -1678,6 +1759,7 @@ pub(crate) mod ffi {
                 v.help = fixed(match (&item.kind, o.class(item)) {
                     (Kind::Action { returns: true, .. }, _) => "Ends the session with the game's own End Game and returns to the main menu.",
                     (Kind::Action { .. }, _) => "Closes the game.",
+                    (Kind::Cards, _) => "Which cards the machine reads at Load Deck, with their pictures.",
                     (_, RESTART) if o.waits(item) => "Changed: takes effect at the next start of the game.",
                     (_, RESTART) => "Takes effect at the next start of the game.",
                     (_, DISPLAY) => "Applies to the window at once.",
@@ -1742,10 +1824,12 @@ pub(crate) mod ffi {
             bindings,
             menu_key: free(key::F1),
             fps_key: free(key::F2),
+            cards_key: free(key::F3),
             start_bound: buttons & pad::START != 0,
             back_bound: buttons & pad::BACK != 0,
             trigger_bound: buttons & pad::LEFT_TRIGGER != 0,
             open: false,
+            cards: None,
             tab: 0,
             row: 0,
             button: APPLY,
@@ -1826,14 +1910,14 @@ pub(crate) mod ffi {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn fgo_overlay_menu_open(o: *const Overlay) -> c_int {
         // SAFETY: the caller's promise.
-        unsafe { o.as_ref() }.is_some_and(|o| o.open).into()
+        unsafe { o.as_ref() }.is_some_and(|o| o.open || o.cards.is_some()).into()
     }
     /// # Safety
     /// See `fgo_overlay_create`.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn fgo_overlay_menu_external(o: *const Overlay) -> c_int {
         // SAFETY: the caller's promise.
-        unsafe { o.as_ref() }.is_some_and(|o| o.external).into()
+        unsafe { o.as_ref() }.is_some_and(|o| o.external && o.cards.is_none()).into()
     }
     /// # Safety
     /// See `fgo_overlay_create`.

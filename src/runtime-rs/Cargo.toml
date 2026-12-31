@@ -28,3 +28,5 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fgo_ps5)'] } # build for t
 [dependencies]
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] } # the game's tables (card_master.rs)
 ash = { version = "0.38", default-features = false, optional = true }
+bcdec_rs = "0.2.1" # the pictures of the cards (card_pictures.rs)
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] } # the older ones among them

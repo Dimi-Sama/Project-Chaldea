@@ -63,6 +63,7 @@ None of this is in the arcade game.
 - A main menu of our own, with up to 32 Masters, each with its own saves and backups.
 - Names in Latin letters, not only Japanese ones.
 - The first summon, quests and results without the arcade's network.
+- You choose the cards that the machine reads, with their pictures (F3, or Start then A).
 - A settings menu over the game (F1 or Start), and a frame-rate display that also shows the real 3D resolution.
 
 **Around it**

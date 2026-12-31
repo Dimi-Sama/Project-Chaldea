@@ -4,7 +4,7 @@ use crate::{
     Status,
     arcade_storage::{Durable, Host},
     blob::{Blobs, Result},
-    host,
+    card_box, host,
     local_issue::{self, Ledger},
     local_master::{self, Master, NAME_BYTES, REGISTERED},
     local_growth, local_play, local_profile, local_quest, local_sortie,
@@ -25,7 +25,7 @@ const BLOB_MAX: usize = local_growth::BLOB_MAX;
 /// Names inside the records of a slot (and its backups), and of a developer session.
 const SLOT_STORE: &str = "master";
 const SESSION_STORE: &str = "cabinet";
-const KEYS: [&CStr; 7] = [local_master::KEY, local_profile::KEY, local_issue::KEY, local_sortie::KEY, local_quest::KEY, local_play::KEY, local_growth::KEY];
+const KEYS: [&CStr; 8] = [local_master::KEY, local_profile::KEY, local_issue::KEY, local_sortie::KEY, local_quest::KEY, local_play::KEY, local_growth::KEY, card_box::KEY];
 
 /// An absolute path as `host` gives and takes it.
 #[derive(Clone)]

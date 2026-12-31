@@ -11,6 +11,9 @@ const ZSTD: u32 = 0xfd2f_b528;
 /// Flags of a file in the archive: made of chunks, whose sizes come first; zstd.
 const CHUNKS: u32 = 0x10;
 const PACKED: u32 = 0x20;
+/// The same with gzip, as the older pictures of cards are.
+const GZIP: u32 = 0x02;
+const GZIP_MAGIC: [u8; 3] = [0x1f, 0x8b, 8];
 
 fn big(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
@@ -19,7 +22,19 @@ fn little(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
-/// One file of a FARC archive: stored, or in chunks of zstd, as the game's 11.51 tables are.
+/// What a gzip member holds.
+fn gunzip(member: &[u8], most: usize) -> Option<Vec<u8>> {
+    const NAME: u8 = 8;
+    let body = member.get(10..)?;
+    let body = match member[3] {
+        0 => body,
+        NAME => &body[body.iter().position(|&b| b == 0)? + 1..],
+        _ => return None,
+    };
+    miniz_oxide::inflate::decompress_to_vec_with_limit(body, most).ok()
+}
+
+/// One file of a FARC archive: stored, or in chunks of zstd, as the game's 11.51 tables are, or of gzip.
 pub fn unpack(archive: &[u8], wanted: &[u8]) -> Option<Vec<u8>> {
     if !archive.starts_with(b"FARC") && !archive.starts_with(b"FARc") {
         return None;
@@ -36,19 +51,25 @@ pub fn unpack(archive: &[u8], wanted: &[u8]) -> Option<Vec<u8>> {
         if flags == 0 {
             return archive.get(from..from.checked_add(packed)?).map(<[u8]>::to_vec);
         }
-        if flags != CHUNKS | PACKED {
+        if flags != CHUNKS | PACKED && flags != CHUNKS | GZIP {
             return None;
         }
+        let gzip = flags & GZIP != 0;
         /* a number, the size of each chunk, then the chunks */
         let mut chunk = from.checked_add(4)?;
         let mut sizes = Vec::new();
-        while little(archive, chunk)? != ZSTD {
+        while if gzip { archive.get(chunk..chunk + 3)? != GZIP_MAGIC } else { little(archive, chunk)? != ZSTD } {
             sizes.push(little(archive, chunk)? as usize);
             chunk += 4;
         }
         let mut out = Vec::new();
         for size in sizes {
             let end = chunk.checked_add(size)?;
+            if gzip {
+                out.extend(gunzip(archive.get(chunk..end)?, MOST_BYTES - out.len())?);
+                chunk = end;
+                continue;
+            }
             let decoder = ruzstd::decoding::StreamingDecoder::new(archive.get(chunk..end)?).ok()?;
             decoder.take((MOST_BYTES + 1 - out.len()) as u64).read_to_end(&mut out).ok()?;
             if out.len() > MOST_BYTES {
@@ -85,6 +106,46 @@ pub fn read(archive: &[u8]) -> Option<Vec<Entry>> {
     unpack(archive, TABLE).map(|table| base_servants(&table))
 }
 
+/// One printed card of the table.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Print {
+    pub number: u16,
+    /// 1: a Servant's; 2: a Craft Essence.
+    pub kind: u16,
+    /// Which Servant, or which Craft Essence.
+    pub id: u16,
+    pub limit: u16,
+    /// With a foil.
+    pub holo: u16,
+    /// In the language of the table.
+    pub name: String,
+}
+/// Every card of the table, by its number.
+pub fn prints(table: &[u8]) -> BTreeMap<u16, Print> {
+    let mut rows = BTreeMap::<u32, Print>::new();
+    for line in table.split(|&b| b == b'\n') {
+        let Some((key, value)) = std::str::from_utf8(line).ok().and_then(|line| line.trim_end().split_once('=')) else { continue };
+        let Some((row, field)) = key.strip_prefix("trc.").and_then(|key| key.split_once('.')) else { continue };
+        let Ok(row) = row.parse() else { continue };
+        let print = rows.entry(row).or_default();
+        let number = value.parse().unwrap_or(0);
+        match field {
+            "trading_card_id" => print.number = number,
+            "trc_type_id" => print.kind = number,
+            "trc_type_unique_id" => print.id = number,
+            "limit_count" => print.limit = number,
+            "holo_type_id" => print.holo = number,
+            "disp_name" => print.name = value.into(),
+            _ => {}
+        }
+    }
+    rows.into_values().filter(|p| p.number != 0 && matches!(p.kind, 1 | 2)).map(|p| (p.number, p)).collect()
+}
+/// The same, from the archive.
+pub fn read_prints(archive: &[u8]) -> Option<BTreeMap<u16, Print>> {
+    unpack(archive, TABLE).map(|table| prints(&table))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,6 +174,22 @@ trc.3.trading_card_id=22\ntrc.3.trc_type_unique_id=8\ntrc.3.trc_type_id=2\ntrc.3
         let cards = read(&archive(TABLE, ROWS, 100)).unwrap();
         assert_eq!(cards.iter().map(|e| (e.trading_card_id, e.unique_id)).collect::<Vec<_>>(), [(20, 8), (900, 7)]);
         assert!(read(&archive(b"other.bin", ROWS, 100)).is_none());
+    }
+    #[test]
+    fn every_print_and_gzip() {
+        let all = prints(ROWS);
+        assert_eq!(all.keys().copied().collect::<Vec<_>>(), [20, 21, 22, 900]);
+        assert_eq!(all[&22], Print { number: 22, kind: 2, id: 8, ..Print::default() });
+        let member = [&[0x1f, 0x8b, 8, 8, 0, 0, 0, 0, 0, 0xff][..], b"00\0", &[1, 3, 0, !3, !0], b"abc", &[0; 8]].concat();
+        let body = [&[0; 4][..], &(member.len() as u32).to_le_bytes(), &member].concat();
+        let entry = [32 + 2 + 16, body.len() as u32, 3, CHUNKS | GZIP].map(u32::to_be_bytes).concat();
+        let head = [0u32, 0, 0, 0, 0, 1, 0].map(|n| n.to_be_bytes()).concat();
+        let mut file = [&b"FARC"[..], &head, b"a\0", &entry, &body].concat();
+        file[24..28].copy_from_slice(&1u32.to_be_bytes());
+        assert_eq!(unpack(&file, b"a").as_deref(), Some(&b"abc"[..]));
+        for cut in 0..file.len() - 8 {
+            assert!(unpack(&file[..cut], b"a").is_none(), "{cut}");
+        }
     }
     #[test]
     fn damaged_archives_are_refused_or_read() {
