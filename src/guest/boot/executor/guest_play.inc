@@ -107,6 +107,7 @@ static int play_card_source(cpu_t *s){
    has no stored game player, so the answer is the original's "no player" status -3 (handler: r=7, player flag +0x19, controller
    result 3 = CARD_ENTRY, the game's own new-player registration). The image's handler runs unchanged; no player data, session
    token or authorisation is invented, and -3 is used only because it is what "no player yet" means in 0xb80cf0 / 0xb105b0. */
+static void play_issue_first();
 static int play_local_entry(cpu_t *s){
     auto &st=P->counts;const u64 self=R64(RCX);
     if(!self||M64(self)!=GUEST_IMAGE_BASE+0x1404e90)return 0;
@@ -119,7 +120,7 @@ static int play_local_entry(cpu_t *s){
         if(P->store.read){
             memset(&pm,0,sizeof pm);
             if(fgo_local_master_load(&P->store,&pm)==FGO_OK&&pm.registration==FGO_MASTER_REGISTERED&&pm.card_count>0){
-                P->master_loaded=true;
+                P->master_loaded=true;play_issue_first();
                 if(!st.entries)play_log("portable.master.reload owned codec: name=%s gender=%u registered=%u card_count=%u first_words=%u/%u (card use by game unverified)",
                     pm.name,pm.gender,pm.registration,pm.card_count,pm.cards[0].word0,pm.cards[0].word1);
                 const u64 sp=R64(RSP);const u64 buf=(sp-0x400)&~0xfULL;R64(RSP)=sp-0x500;
@@ -641,6 +642,14 @@ static void play_quest_records_dump(){
                   id,(int)M32(r+0x18),(u32)M8(r+0x20),(int)M32(r+0x24),(u32)M8(r+0x28),(u32)(M8(r+0x2a)|M8(r+0x2b)<<8),(u32)M8(r+0x52),(u32)M8(r+0x53),(u32)(M64(r+0x48)!=0),(u32)M8(r+0x55));}}
     play_log("portable.quest_progress.records %u quest record(s) in the player record: %u with their conditions met, %u with a result (best_result != -1); pass=%u",n,open,cleared,P->host.pass());
 }
+/* 11.51 prints no first card: it is issued with the registration, or here for a Master of an earlier version. */
+static void play_issue_first(){
+    static fgo_local_master m;static fgo_local_issue l;fgo_issue_outcome what;
+    if(!P->store.read||!P->store.write||fgo_local_master_load(&P->store,&m)!=FGO_OK||m.registration!=FGO_MASTER_REGISTERED||!m.card_count)return;
+    if(fgo_local_issue_load(&P->store,&l)!=FGO_OK||fgo_local_issue_count(&l,&m.cards[0]))return;
+    const fgo_status st=fgo_local_issue_confirm(&P->store,&m.cards[0],&what);
+    play_log("portable.issue.first card=%u/%u is on the tray from now on: status %u",(u32)m.cards[0].word0,(u32)m.cards[0].word1,(u32)st);
+}
 /* Registration commit, called from the CARD_ENTRY_MAIN update hook. State 0xb -> 0xc only happens on result status 2, so state >= 0xc
    with an accepted adapter result is the verified success point. */
 static void play_summon_commit(u32 card_entry_state){
@@ -649,6 +658,7 @@ static void play_summon_commit(u32 card_entry_state){
     P->summon_committed=true;
     if(!P->store.read||!P->store.write){play_log("portable.summon.commit: no local storage bound; nothing saved");return;}
     int kept=0;const fgo_status sv=fgo_local_master_register(&P->store,P->summon_cards,P->summon_card_count,&kept);
+    play_issue_first();
     static fgo_local_master back;memset(&back,0,sizeof back);
     const fgo_status rd=fgo_local_master_load(&P->store,&back);
     play_log("portable.summon.commit card_entry_state=0x%x register status=%u kept=%d; reload status=%u registration=%u cards=%u first=%u/%u name=%s",card_entry_state,(u32)sv,kept,(u32)rd,

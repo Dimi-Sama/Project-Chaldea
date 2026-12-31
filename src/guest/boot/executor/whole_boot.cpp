@@ -2629,7 +2629,7 @@ static void play_create(fgo_whole_boot *p){
         &p->desc.portable_master_storage,p->desc.portable_reader,p->desc.files,&p->desc.portable_local_seed};
     const fgo_play_choices choices={getenv("FGO_PORTABLE_EVENTS"),getenv("FGO_PORTABLE_EVENT_ROWS"),getenv("FGO_PORTABLE_EVENT_FORCE"),getenv("FGO_PORTABLE_EVENT_BANNERS"),
         p->desc.portable_local_summon?(uint8_t)1:(uint8_t)0,environment_is("FGO_PORTABLE_STARTER","draw"),environment_is("FGO_PORTABLE_SORTIE_DRAW","off"),environment_is("FGO_PORTABLE_LOCAL_QUEST","off"),
-        !portable_shutdown_repair(),environment_is("FGO_PORTABLE_DIGITAL_DECK","off"),{}};
+        !portable_shutdown_repair(),environment_is("FGO_PORTABLE_DIGITAL_DECK","off"),environment_is("FGO_PORTABLE_GROWTH","off"),0};
     p->play.it=fgo_play_create(&host,&choices);
 }
 static void play_counts(fgo_whole_boot *p){
@@ -2656,8 +2656,11 @@ static bool play_answers(cpu_t *s,unsigned rva){
     case 0xb036f0:case 0xaf8920:                                                   /* a registered player starts */
     case 0xaff510:case 0xaf5820:case 0xaff840:case 0xaf5a80:                       /* quests, summon points */
     case 0xb00180:case 0xaf6380:case 0xb031c0:case 0xaf85b0:case 0xb16e00:         /* a battle's start and result */
+    case 0xb041a0:case 0xaf9020:case 0xb03f80:case 0xaf8ef0:                       /* a Servant's levels and skills, */
+    case 0xb005d0:case 0xaf6710:case 0xb01240:case 0xaf6f40:                       /* ascension and grails */
     case 0x9cdff0:case 0xe4b280:                                                   /* the lottery of a sortie */
     case 0xddf430:case 0x284840:case 0x7e76e0:case 0x7e76a0:case 0x7e7100:         /* a card is issued, the tray */
+    case 0xdd9cc0:                                                                 /* the deck's Servants */
     case 0xbf7eb0:case 0x2869b0:case 0xd3d580:case 0xd3ecb0:case 0xaa1fb0:case 0xd47c90: /* the game's end */
         return gt_of(s)==p->main&&fgo_play_call(p->play.it,s,rva)!=0;
     }

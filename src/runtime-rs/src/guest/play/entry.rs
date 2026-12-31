@@ -20,6 +20,9 @@ pub(super) fn ask(t: Turn) -> bool {
     let first = play.counts.get().entries == 0;
     let master = play.stored().and_then(|s| Master::load(s).ok()).filter(|m| m.registration == REGISTERED && m.card_count > 0);
     play.returning.set(master.is_some());
+    if master.is_some() {
+        super::summon::issue_first(play);
+    }
     let status = if let Some(master) = master { welcome(t, this, &master, first) } else { NO_PLAYER };
     t.set32(this + 0xb8, status as u32);
     // SAFETY: the promise of `fgo_play_create`.

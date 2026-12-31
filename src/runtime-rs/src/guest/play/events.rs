@@ -215,9 +215,9 @@ pub(super) fn answer(t: Turn) -> bool {
     let table = t.get64(MANAGER);
     t.set32(MANAGER + 0x98, 1);
     give_archive(t);
-    for slot in [0x48, 0x50] {
-        t.call(t.get64(table + slot).wrapping_sub(IMAGE), &[MANAGER]);
-    }
+    t.call(t.get64(table + 0x48).wrapping_sub(IMAGE), &[MANAGER]);
+    super::growth::give(t);
+    t.call(t.get64(table + 0x50).wrapping_sub(IMAGE), &[MANAGER]);
     say!(t, "portable.start.answer EXPERIMENTAL net_mgr::start local code 1; response/progression contract unvalidated; pass={}", t.pass());
     t.answer(1)
 }

@@ -109,11 +109,12 @@ The game is shown with the English translation by scooby.
 These are numbers from single runs on our own machines, not promises for yours.
 
 **Known**
-- The QP and materials won in quests are not kept when you close the game. Quests, Master level and cards are.
+- The Present Box, the shop and unlocking costumes do not work yet.
+- No multiplayer. It is planned, once the game works properly alone.
 - The first start can take most of a minute on Windows, because its antivirus reads thousands of files.
 - FSR 2 does not work on the PS5.
 
-**Not there, and not planned:** online play, the arcade network, cards, payments. The runtime does not imitate the services of the cabinet that
+**Not there, and not planned:** the official servers, the arcade network, cards, payments. The runtime does not imitate the services of the cabinet that
 protect it; what a local player needs is answered locally.
 
 ## How it works

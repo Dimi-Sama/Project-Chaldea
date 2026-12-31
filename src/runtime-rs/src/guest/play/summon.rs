@@ -6,6 +6,7 @@ use super::{Play, Turn, image, number, say};
 use crate::{
     boot_files::ffi::*,
     card_master,
+    local_issue::{self, Ledger},
     local_master::{Card, Master},
     local_summon,
 };
@@ -177,6 +178,19 @@ pub(super) fn answer(t: Turn) -> bool {
     t.answer(1)
 }
 
+/// The first card is never printed in 11.51, so that nothing would lay it on the tray: it is the Master's from the start. Also
+/// for a Master of an earlier version, who does not have it there yet.
+pub(super) fn issue_first(play: &Play) {
+    let Some(storage) = play.storage() else { return };
+    let Ok(master) = Master::load_registered(storage) else { return };
+    let Some(&card) = master.cards().first() else { return };
+    if !Ledger::load(storage).is_ok_and(|ledger| ledger.issued(card) == 0) {
+        return;
+    }
+    let (status, _) = local_issue::confirm(storage, card);
+    say!(play, "portable.issue.first card={}/{} is on the tray from now on: status {}", card.word0, card.word1, status as u32);
+}
+
 /// The registration goes on from the summon (state 11) only with an accepted result: from then on the Master is saved.
 pub(super) fn register(play: &Play, state: u32) {
     let summon = &play.summon;
@@ -189,6 +203,7 @@ pub(super) fn register(play: &Play, state: u32) {
         return say!(play, "portable.summon.commit: no local storage bound; nothing saved");
     };
     let kept = local_summon::register(storage, &cards);
+    issue_first(play);
     let back = Master::load(storage);
     let status = number(&back);
     let name = back.as_ref().map_or("(none)".into(), |m| String::from_utf8_lossy(m.name()).into_owned());

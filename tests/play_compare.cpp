@@ -278,7 +278,7 @@ static void scenario(u64 n, fgo_boot_files *const *installations) { /* usual, wi
     rnd.state = n * 0x9e3779b97f4a7c15ull | 1; for (int i = 0; i < 5; ++i) rnd.next(); for (auto &x : spans) memset(x.at, 0, x.bytes); M64(heap) = (u64)heap + 0x100; memset(&cpu, 0, sizeof cpu);
     pass_number = rnd.below(5000); seed_number = 0x12345671 + rnd.below(3); clock_ns = rnd.next() >> 20; image();
     static const char *EVENTS[] = {nullptr, "all", "2001,2003", "off", "x", "2002", nullptr, nullptr}; fgo_play_choices c{}; c.events = EVENTS[many ? 0 : rnd.below(8)]; if (rnd.one_in(8)) { c.event_rows = rnd.below(2) ? "[{\"tlf_open_id\":1}]" : ""; c.event_force = rnd.below(2) ? "[]" : nullptr; c.event_banners = "[{\"b\":2}]"; }
-    c.title_server = !rnd.one_in(15); c.drawn_starter = rnd.one_in(5); c.no_sortie_draw = rnd.one_in(12); c.no_quests = rnd.one_in(15); c.original_shutdown = rnd.one_in(9); c.no_deck = rnd.one_in(15);
+    c.title_server = !rnd.one_in(15); c.drawn_starter = rnd.one_in(5); c.no_sortie_draw = rnd.one_in(12); c.no_quests = rnd.one_in(15); c.original_shutdown = rnd.one_in(9); c.no_deck = rnd.one_in(15); c.no_growth = 1; /* the C++ side has none */
     const fgo_local_reader_policy policy = {1, rnd.one_in(9) ? ~0ull : 300000000ull}; fgo_local_identity id; fgo_local_identity_from_id(seed_number, &id); const bool nothing = rnd.one_in(15), read_only = rnd.one_in(15), no_reader = rnd.one_in(25), no_files = rnd.one_in(15), broken = rnd.one_in(4); registered = rnd.below(2);
     const u32 owned = registered ? 1 + rnd.below(45) : 0; std::vector<fgo_master_card> cards(owned); for (auto &x : cards) x = any_card(); const bool new_one = !registered && !rnd.one_in(6);
     for (int i = 0; i < 2; ++i) {

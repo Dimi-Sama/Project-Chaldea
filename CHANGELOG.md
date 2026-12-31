@@ -2,6 +2,9 @@
 
 ## 0.1.2 (in work)
 
+- **QP, materials and Servants are kept.** What you win in a quest is there after the battle and after a restart.
+- **Servants can be enhanced**: levels, skills, ascension and Holy Grails. They kept showing "Communication failed" before.
+- **Mash is with your cards after the tutorial.** Saves made before get her back when you log in.
 - Beta versions are built and published by GitHub from the branch `beta`.
 
 ## 0.1.1 (2026-12-31)

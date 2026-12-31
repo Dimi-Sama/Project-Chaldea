@@ -4,8 +4,10 @@
 //!
 //! No reference to the state and no borrow of it is held over such a call: the game can come back here from it.
 mod deck;
+mod enhance;
 mod entry;
 mod events;
+mod growth;
 mod quests;
 mod reader;
 mod shutdown;
@@ -53,7 +55,8 @@ pub struct CChoices {
     no_quests: u8,
     original_shutdown: u8,
     no_deck: u8,
-    unused: [u8; 2],
+    no_growth: u8,
+    unused: u8,
 }
 struct Choices {
     events: Vec<u8>,
@@ -65,6 +68,7 @@ struct Choices {
     quests: bool,
     shutdown_order: bool,
     deck: bool,
+    growth: bool,
 }
 /// `fgo_play_counts`, for the report of the run.
 #[repr(C)]
@@ -111,9 +115,10 @@ pub struct Play {
     offered: RefCell<Option<Vec<Card>>>,
     /// The results that the game computed for its last battle, until it has taken the answer.
     results: RefCell<Option<Vec<Record>>>,
-    titles: [quests::Title; 4],
+    titles: [quests::Title; 8],
     /// When the player's quests are logged.
     quests_logged_at: Cell<u32>,
+    growth: growth::State,
     shutdown: shutdown::State,
 }
 impl Play {
@@ -133,6 +138,7 @@ impl Play {
             results: RefCell::default(),
             titles: quests::titles(),
             quests_logged_at: Cell::default(),
+            growth: growth::State::default(),
             shutdown: shutdown::State::default(),
         }
     }
@@ -173,6 +179,7 @@ impl Play {
         self.start_asked.set(false);
         self.results.take();
         self.returning.set(false);
+        self.growth.reset();
     }
 }
 /// Counts one more; whether it is among the first `limit`.
@@ -295,6 +302,7 @@ impl Turn<'_> {
             0x88_96e0 if has_reader => return entry::login_step(self),
             0xaf_8240 if has_reader => return entry::ask(self),
             0xdd_f430 => deck::issue(self),
+            0xdd_9cc0 => return growth::deck(self, function),
             0x28_4840 | 0x7e_76e0 | 0x7e_76a0 | 0x7e_7100 => return deck::tray(self, function),
             0xbf_7eb0 | 0x28_69b0 | 0xd3_d580 | 0xd3_ecb0 | 0xaa_1fb0 | 0xd4_7c90 => return shutdown::order(self, function),
             _ if !play.choices.title_server => {}
@@ -341,6 +349,7 @@ pub mod ffi {
                 quests: c.no_quests == 0,
                 shutdown_order: c.original_shutdown == 0,
                 deck: c.no_deck == 0,
+                growth: c.no_growth == 0,
             };
             let play = Box::new(Play::new(*host, choices));
             summon::read_pool(&play);
@@ -386,6 +395,8 @@ pub mod ffi {
     pub unsafe extern "C" fn fgo_play_pass(play: *const Play) {
         // SAFETY: the caller's.
         let play = unsafe { &*play };
+        // SAFETY: the same.
+        growth::watch(play, unsafe { super::super::eh::machine::Memory::open() });
         let at = play.quests_logged_at.get();
         if at != 0 && play.pass() >= at {
             play.quests_logged_at.set(0);

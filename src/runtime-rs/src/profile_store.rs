@@ -7,7 +7,7 @@ use crate::{
     host,
     local_issue::{self, Ledger},
     local_master::{self, Master, NAME_BYTES, REGISTERED},
-    local_play, local_profile, local_quest, local_sortie,
+    local_growth, local_play, local_profile, local_quest, local_sortie,
 };
 use std::{
     ffi::{CStr, CString},
@@ -21,11 +21,11 @@ pub const PATH_BYTES: usize = 4096;
 const LABEL_BYTES: usize = 96;
 pub const BACKUP_BYTES: usize = 48;
 const NAME_MAX: usize = 256;
-const BLOB_MAX: usize = 16384;
+const BLOB_MAX: usize = local_growth::BLOB_MAX;
 /// Names inside the records of a slot (and its backups), and of a developer session.
 const SLOT_STORE: &str = "master";
 const SESSION_STORE: &str = "cabinet";
-const KEYS: [&CStr; 6] = [local_master::KEY, local_profile::KEY, local_issue::KEY, local_sortie::KEY, local_quest::KEY, local_play::KEY];
+const KEYS: [&CStr; 7] = [local_master::KEY, local_profile::KEY, local_issue::KEY, local_sortie::KEY, local_quest::KEY, local_play::KEY, local_growth::KEY];
 
 /// An absolute path as `host` gives and takes it.
 #[derive(Clone)]

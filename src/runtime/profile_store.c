@@ -25,8 +25,8 @@
 
 #define SLOT_STORE "master"       /* durable namespace of a slot and of its backups */
 #define SESSION_STORE "cabinet"   /* durable namespace of a developer session (experiments/real-boot/whole_main.c) */
-enum { BLOB_MAX = 16384, NAME_MAX_BYTES = 256 };
-static const char *const KEYS[] = { FGO_LOCAL_MASTER_KEY, "profile.local", FGO_LOCAL_ISSUE_KEY, FGO_LOCAL_SORTIE_KEY, FGO_LOCAL_QUEST_KEY, FGO_LOCAL_PLAY_KEY };
+enum { BLOB_MAX = 65536, NAME_MAX_BYTES = 256 };
+static const char *const KEYS[] = { FGO_LOCAL_MASTER_KEY, "profile.local", FGO_LOCAL_ISSUE_KEY, FGO_LOCAL_SORTIE_KEY, FGO_LOCAL_QUEST_KEY, FGO_LOCAL_PLAY_KEY, "growth.local" };
 enum { KEY_COUNT = 6 };
 
 /* ---- names ---- */

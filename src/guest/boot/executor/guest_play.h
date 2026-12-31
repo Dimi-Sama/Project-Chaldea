@@ -28,7 +28,9 @@ typedef struct {
     const char *events,*event_rows,*event_force,*event_banners; /* FGO_PORTABLE_EVENTS and its three replacements, or null */
     uint8_t title_server;      /* answer what the title server did */
     uint8_t drawn_starter;     /* the first Servant is drawn, not the one that the game shows */
-    uint8_t no_sortie_draw,no_quests,original_shutdown,no_deck,unused[2];
+    uint8_t no_sortie_draw,no_quests,original_shutdown,no_deck;
+    uint8_t no_growth;         /* QP, materials and Servants are not kept (never kept without the Rust library) */
+    uint8_t unused;
 } fgo_play_choices;
 typedef struct {
     uint64_t calls,starts,cards,cancels,facade_calls,source_queries,source_available;

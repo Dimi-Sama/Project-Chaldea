@@ -1,0 +1,294 @@
+//! The player's QP, points, materials and Servants. The game adds and spends all of them by itself, and then tells its server;
+//! an answer of the server says how much there is. Without one the answers are empty, so that the game would go on with
+//! nothing: what the player had stays, and is kept with the Master (`local_growth.rs`).
+use super::{
+    super::eh::machine::{Memory, R8, R9, RCX, RDX},
+    PLAYER, Play, Turn, number, say,
+};
+use crate::{
+    local_growth::{self, BAGS, Growth, Servant},
+    local_master::Master,
+};
+use std::cell::{Cell, RefCell};
+
+/// The player is in the game.
+const PRESENT: u64 = PLAYER + 1;
+const QP: u64 = PLAYER + 0x3cc;
+const FRIEND_POINTS: u64 = PLAYER + 0x3bc;
+const PRISMS: u64 = PLAYER + 0x3ac;
+/// The amounts by number, and the game's function that takes a server's list for it.
+const AMOUNTS: [(u64, u64); BAGS] = [
+    (PLAYER + 0x2e0, 0xb7_1410), /* experience */
+    (PLAYER + 0x2f0, 0xb7_1410), /* common */
+    (PLAYER + 0x300, 0xb7_1410), /* ascension */
+    (PLAYER + 0x310, 0xb7_1410), /* skills */
+    (PLAYER + 0x320, 0xb7_1890), /* items */
+    (PLAYER + 0x330, 0xb7_1590), /* tickets for materials */
+    (PLAYER + 0x340, 0xb7_1a10), /* tickets for Servants */
+    (PLAYER + 0x350, 0xb7_1710), /* tokens */
+];
+const SERVANTS: u64 = PLAYER + 0x388;
+const MOST_NODES: usize = 4096;
+const MOST_LIST: u64 = 256;
+/// The bytes of a Servant in a server's answer.
+const ELEMENT: u64 = 0x108;
+/// The player is looked at once in so many passes.
+const EVERY: u32 = 60;
+
+#[derive(Default)]
+pub(super) struct State {
+    /// What is stored, from when the game has it until the player leaves.
+    kept: RefCell<Option<Growth>>,
+    refused: Cell<u32>,
+    stored: Cell<u32>,
+    /// The original reading of the deck runs, called from here.
+    inside: Cell<bool>,
+}
+impl State {
+    pub fn reset(&self) {
+        self.kept.take();
+    }
+}
+
+/// The nodes of one of the game's sorted trees, in their order. None when it cannot be one.
+fn nodes(m: Memory, tree: u64) -> Option<Vec<u64>> {
+    let head = m.get::<u64>(tree);
+    if head == 0 {
+        return Some(Vec::new());
+    }
+    let end = |node: u64| node == 0 || m.get::<u8>(node + 0x19) != 0;
+    let (mut found, mut above, mut at) = (Vec::new(), Vec::new(), m.get::<u64>(head + 8));
+    while !end(at) || !above.is_empty() {
+        if found.len() + above.len() > MOST_NODES {
+            return None;
+        }
+        if end(at) {
+            let node = above.pop()?;
+            found.push(node);
+            at = m.get(node + 0x10);
+        } else {
+            above.push(at);
+            at = m.get(at);
+        }
+    }
+    Some(found)
+}
+/// The elements of one of the game's lists.
+fn list<T>(m: Memory, at: u64, bytes: u64, read: impl Fn(u64) -> T) -> Option<Vec<T>> {
+    let (first, end) = (m.get::<u64>(at), m.get::<u64>(at + 8));
+    let count = end.checked_sub(first)? / bytes;
+    (count <= MOST_LIST).then(|| (0..count).map(|i| read(first + i * bytes)).collect())
+}
+fn servant(m: Memory, node: u64) -> Option<Servant> {
+    let s = node + 0x28;
+    let mut words = [0; local_growth::WORDS];
+    /* two numbers and four lists of three, as they lie there */
+    for (i, word) in words[..14].iter_mut().enumerate() {
+        *word = m.get(s + 4 * i as u64);
+    }
+    for (word, at) in words[14..].iter_mut().zip([0x38, 0x40, 0, 0x88, 0xe0, 0xe4, 0xe8, 0]) {
+        *word = m.get(s + at);
+    }
+    words[16] = i32::from(m.get::<u8>(s + 0x44) != 0);
+    words[21] = i32::from(m.get::<u8>(s + 0xec) != 0);
+    Some(Servant {
+        id: m.get(node + 0x20),
+        words,
+        looks: [m.get(s + 0x68), m.get(s + 0x6a)],
+        picture: m.get(s + 0x8c),
+        pictures: list(m, s + 0x90, 2, |at| m.get(at))?,
+        costumes: list(m, s + 0x70, 8, |at| (m.get(at), m.get(at + 4)))?,
+        flavors: list(m, s + 0xc8, 4, |at| m.get(at))?,
+        talks: std::array::from_fn(|i| m.get(s + 0xa8 + i as u64)),
+    })
+}
+/// What the player has now, and the numbers of everything that is counted, also of what there is none of.
+fn read(m: Memory) -> Option<(Growth, [Vec<i32>; BAGS])> {
+    let mut known: [Vec<i32>; BAGS] = Default::default();
+    let mut growth = Growth { qp: m.get(QP), friend_points: m.get(FRIEND_POINTS), prisms: m.get(PRISMS), ..Growth::default() };
+    for ((bag, known), (tree, _)) in growth.bags.iter_mut().zip(&mut known).zip(AMOUNTS) {
+        for node in nodes(m, tree)? {
+            let (id, amount) = (m.get(node + 0x1c), m.get(node + 0x20));
+            known.push(id);
+            if amount != 0 {
+                bag.push((id, amount));
+            }
+        }
+    }
+    growth.servants = nodes(m, SERVANTS)?.into_iter().map(|node| servant(m, node)).collect::<Option<_>>()?;
+    Some((growth, known))
+}
+
+/// One of the Servants, through the game's own reader of a server's.
+pub(super) fn give_servant(t: Turn, servant: &Servant) {
+    let text = servant.json();
+    t.with_room(text.len() as u64 + ELEMENT + 0x40, |room| {
+        let (json, element, copy) = (room, room + 0x20, room + 0x20 + ELEMENT);
+        t.clear(room, 0x20 + ELEMENT);
+        t.write(copy, text.as_bytes());
+        t.call(0x16_a5e0, &[json, copy, text.len() as u64]);
+        t.call(0xed_4d30, &[element, json]);
+        t.call(0xb8_d170, &[PLAYER, element, 1]);
+        t.call(0xad_5010, &[element]);
+        t.call(0x12_16a0, &[json]);
+    });
+}
+pub(super) fn servant_of(m: Memory, id: u16) -> Option<Servant> {
+    nodes(m, SERVANTS)?.into_iter().find(|node| m.get::<u16>(node + 0x20) == id).and_then(|node| servant(m, node))
+}
+/// Where the amount of a thing in one of the bags is.
+fn amount(m: Memory, bag: usize, id: i32) -> Option<u64> {
+    nodes(m, AMOUNTS[bag].0)?.into_iter().find(|node| m.get::<i32>(node + 0x1c) == id).map(|node| node + 0x20)
+}
+pub(super) fn can_pay(m: Memory, qp: u32, items: &[(usize, i32, i32)]) -> bool {
+    m.get::<u32>(QP) >= qp && items.iter().all(|&(bag, id, n)| n > 0 && amount(m, bag, id).is_some_and(|at| m.get::<i32>(at) >= n))
+}
+pub(super) fn pay(m: Memory, qp: u32, items: &[(usize, i32, i32)]) {
+    m.set(QP, m.get::<u32>(QP).saturating_sub(qp));
+    for &(bag, id, n) in items {
+        if let Some(at) = amount(m, bag, id) {
+            m.set(at, (m.get::<i32>(at) - n).max(0));
+        }
+    }
+}
+/// Whether the player's record is kept at all.
+pub(super) fn is_kept(t: Turn) -> bool {
+    t.play.growth.kept.borrow().is_some()
+}
+/// The player has come in: they get what is stored. When the game does not have it afterwards, nothing is stored from it.
+pub(super) fn give(t: Turn) {
+    let play = t.play;
+    play.growth.reset();
+    if !play.choices.growth {
+        return;
+    }
+    let Some(storage) = play.storage() else { return };
+    let stored = local_growth::load(storage);
+    let Ok(stored) = stored else {
+        return say!(t, "portable.growth.refused the stored record cannot be read (status {}): it is left alone", number(&stored));
+    };
+    if !stored.is_empty() {
+        t.set32(QP, stored.qp);
+        t.set32(FRIEND_POINTS, stored.friend_points);
+        t.set32(PRISMS, stored.prisms);
+        for (bag, (tree, take)) in stored.bags.iter().zip(AMOUNTS) {
+            if bag.is_empty() {
+                continue;
+            }
+            let bytes = 8 * bag.len() as u64;
+            t.with_room(bytes + 0x20, |room| {
+                let first = room + 0x20;
+                t.write(first, &bag.iter().flat_map(|(id, amount)| [id.to_le_bytes(), amount.to_le_bytes()].concat()).collect::<Vec<_>>());
+                for (at, value) in [(0, first), (8, first + bytes), (16, first + bytes)] {
+                    t.set64(room + at, value);
+                }
+                t.call(take, &[PLAYER, room, tree]);
+            });
+        }
+        stored.servants.iter().for_each(|servant| give_servant(t, servant));
+    }
+    let Some((now, known)) = read(t.m.memory) else {
+        return say!(t, "portable.growth.refused the player's record cannot be read: nothing will be stored");
+    };
+    let same = stored.is_empty() || (now.qp, now.friend_points, now.prisms, &now.bags) == (stored.qp, stored.friend_points, stored.prisms, &stored.bags);
+    let missing = stored.servants.iter().find(|s| now.servants.binary_search_by_key(&s.id, |n| n.id).map(|i| &now.servants[i]) != Ok(s));
+    if let Some(missing) = missing {
+        let has = now.servants.iter().find(|n| n.id == missing.id);
+        say!(t, "portable.growth.differs stored {missing:?}, the game has {has:?}");
+    }
+    if !same || !now.follows(&stored, |bag, id| known[bag].contains(&id)) {
+        return say!(t, "portable.growth.refused the game did not take what is stored: nothing will be stored; pass={}", t.pass());
+    }
+    say!(
+        t,
+        "portable.growth.load qp {} friend points {} prisms {}, {} kind(s) of materials, {} Servant(s) stored; the game counts {} Servant(s); pass={}",
+        stored.qp,
+        stored.friend_points,
+        stored.prisms,
+        stored.bags.iter().map(Vec::len).sum::<usize>(),
+        stored.servants.len(),
+        now.servants.len(),
+        t.pass()
+    );
+    play.growth.kept.replace(Some(stored));
+}
+
+/// Lets the game take an answer that says nothing about the player's points, and gives them back.
+pub(super) fn through(t: Turn, take: impl FnOnce()) {
+    if t.play.growth.kept.borrow().is_none() {
+        return take();
+    }
+    let points = [QP, FRIEND_POINTS, PRISMS].map(|at| (at, t.get32(at)));
+    take();
+    points.iter().for_each(|(at, points)| t.set32(*at, *points));
+}
+
+/// The game makes its list of Servants anew from the cards in the deck, all as they were when they were printed. A server
+/// would then say what has become of them: they get back what they had.
+pub(super) fn deck(t: Turn, function: u32) -> bool {
+    let growth = &t.play.growth;
+    if growth.inside.get() || !is_kept(t) {
+        return false;
+    }
+    store(t.play, t.m.memory);
+    growth.inside.set(true);
+    let result = t.call(function.into(), &[RCX, RDX, R8, R9].map(|register| t.m.general(register)));
+    growth.inside.set(false);
+    let known = growth.kept.borrow().as_ref().map(|kept| kept.servants.clone()).unwrap_or_default();
+    let mut back = 0;
+    for old in &known {
+        if let Some(card) = servant_of(t.m.memory, old.id) {
+            give_servant(t, &old.with_card(&card));
+            back += 1;
+        }
+    }
+    say!(t, "portable.growth.deck {back} of {} Servant(s) are in the deck and have what they had; pass={}", known.len(), t.pass());
+    t.answer(result)
+}
+
+/// Looks at the player from time to time while they are in the menus, where they spend what they have.
+pub(super) fn watch(play: &Play, m: Memory) {
+    if play.pass().is_multiple_of(EVERY) {
+        store(play, m);
+    }
+}
+/// Stores what has changed since the last time.
+pub(super) fn store(play: &Play, m: Memory) {
+    if play.growth.kept.borrow().is_none() || m.get::<u8>(PRESENT) == 0 {
+        return;
+    }
+    let Some(storage) = play.storage() else { return };
+    let Some((mut now, known)) = read(m) else { return };
+    let mut kept = play.growth.kept.borrow_mut();
+    let Some(old) = kept.as_ref().filter(|old| **old != now) else { return };
+    /* only the Servants whose cards are in the deck are there; there are none at all once the player has left */
+    let left = now.servants.is_empty() && !old.servants.is_empty();
+    now.with_absent(old);
+    if *old == now {
+        return;
+    }
+    if left || !now.follows(old, |bag, id| known[bag].contains(&id)) || !Master::load(storage).is_ok_and(|m| m.card_count > 0) {
+        if super::few(&play.growth.refused, 4) {
+            say!(play, "portable.growth.kept the player's record is not the one that was stored: left as it is; pass={}", play.pass());
+        }
+        return;
+    }
+    let stored = local_growth::put(storage, &now);
+    if super::few(&play.growth.stored, 64) || stored.is_err() {
+        say!(
+            play,
+            "portable.growth.store status {}: qp {} -> {}, friend points {}, prisms {}, {} kind(s) of materials, {} Servant(s); pass={}",
+            number(&stored),
+            old.qp,
+            now.qp,
+            now.friend_points,
+            now.prisms,
+            now.bags.iter().map(Vec::len).sum::<usize>(),
+            now.servants.len(),
+            play.pass()
+        );
+    }
+    if stored.is_ok() {
+        *kept = Some(now);
+    }
+}

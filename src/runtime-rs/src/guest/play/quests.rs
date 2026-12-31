@@ -1,6 +1,10 @@
 //! The title server's part of a quest: which results the player has, the start of a sortie, its result. The game's own functions
 //! ask and take the answers; what they computed for a battle is what is stored, and what they get back later.
-use super::{IMAGE, PLAYER, Play, Turn, image, number, say, sortie};
+use super::{
+    IMAGE, PLAYER, Play, Turn,
+    enhance::{self, REQUESTS, Way},
+    growth, image, number, say, sortie,
+};
 use crate::{
     local_play,
     local_quest::{self, Record},
@@ -30,18 +34,27 @@ enum Kind {
     Points,
     BattleStart,
     BattleResult,
+    Enhance(Way),
 }
 impl Title {
     const fn new(name: &'static str, kind: Kind, table: u64, [ask, look]: [u32; 2], sent: u64, answer: u64) -> Self {
         Self { table: image(table), ask, look, sent, answer, name, kind, asked: Cell::new(false), inside: Cell::new(false), answers: Cell::new(0) }
     }
 }
-pub(super) const fn titles() -> [Title; 4] {
+pub(super) const fn titles() -> [Title; 8] {
+    const fn enhance(i: usize) -> Title {
+        let (name, way, table, functions, sent, answer) = REQUESTS[i];
+        Title::new(name, Kind::Enhance(way), table, functions, sent, answer)
+    }
     [
         Title::new("get_singularity_quest_progress", Kind::Progress, 0x140_5b50, [0xaf_f510, 0xaf_5820], 0x88, 0x160),
         Title::new("get_summon_point", Kind::Points, 0x140_75f0, [0xaf_f840, 0xaf_5a80], 0x88, 0xa0),
         Title::new("single_battle_start", Kind::BattleStart, 0x140_5790, [0xb0_0180, 0xaf_6380], 0xc4, 0x1d8),
         Title::new("single_battle_result", Kind::BattleResult, 0x140_5910, [0xb0_31c0, 0xaf_85b0], 0x16c, 0x250),
+        enhance(0),
+        enhance(1),
+        enhance(2),
+        enhance(3),
     ]
 }
 /// What the progress' handler makes of its answer: a status and a code.
@@ -61,6 +74,9 @@ pub(super) fn title(t: Turn, function: u32) -> bool {
     }
     let Some(title) = t.play.titles.iter().find(|title| title.ask == function || title.look == function) else { return false };
     if !(IMAGE..IMAGE + super::IMAGE_BYTES).contains(&manager) || t.get64(manager) != title.table {
+        return false;
+    }
+    if matches!(title.kind, Kind::Enhance(_)) && !growth::is_kept(t) {
         return false;
     }
     if title.ask == function { ask(t, title, manager) } else { answer(t, title, manager) }
@@ -116,10 +132,17 @@ fn answer(t: Turn, title: &Title, manager: u64) -> bool {
     if title.kind == Kind::Progress {
         give_results(t, manager);
     }
-    t.set32(manager + title.answer, 1); /* success */
+    let order = if let Kind::Enhance(way) = title.kind { enhance::order(t, way, manager) } else { None };
+    let refused = matches!(title.kind, Kind::Enhance(_)) && order.is_none();
+    t.set32(manager + title.answer, if refused { 2 } else { 1 }); /* success */
+    if let Some(order) = &order {
+        order.say(t, manager + title.answer);
+    }
     let player = || (t.get32(EXPERIENCE), t.get32(MONEY));
     let before = player();
-    t.call(t.get64(table + 0x48).wrapping_sub(IMAGE), &[manager]);
+    growth::through(t, || {
+        t.call(t.get64(table + 0x48).wrapping_sub(IMAGE), &[manager]);
+    });
     let after = player();
     if after != before && title.answers.get() < 64 {
         say!(
@@ -132,11 +155,18 @@ fn answer(t: Turn, title: &Title, manager: u64) -> bool {
             after.1
         );
     }
+    if let Some(order) = &order {
+        order.carry_out(t);
+        growth::store(t.play, t.m.memory);
+    }
     t.set32(PLAYER + 8, 0); /* as the original does once it has its answer */
     t.call(t.get64(table + 0x50).wrapping_sub(IMAGE), &[manager]);
     match title.kind {
         Kind::BattleStart => sortie::accept(t),
-        Kind::BattleResult => store_results(t),
+        Kind::BattleResult => {
+            store_results(t);
+            growth::store(t.play, t.m.memory);
+        }
         _ => {}
     }
     let pass = t.pass();
