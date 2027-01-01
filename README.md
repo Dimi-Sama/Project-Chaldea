@@ -20,10 +20,10 @@ your PC, compiles it, and runs it on a runtime written mostly in Rust, with a Vu
 ![A battle in Orleans](docs/images/battle.jpg)
 
 > [!TIP]
-> **What's new in 0.1.4**
-> - The gamepad works in the game's menus in every resolution: Steam Deck, 1440p and 4K too
-> - The launcher shows what is new before it updates
-> - Since 0.1.3: skill levels and looks of your Servants stay after Load Deck
+> **What's new in 0.1.5**
+> - The story goes on after Orleans: the Demon God Pillar appears, and the next chapter opens after it
+> - "Skip: Singularity Restoration" works
+> - Since 0.1.4: the gamepad works in the game's menus in every resolution
 >
 > [All changes](CHANGELOG.md)
 

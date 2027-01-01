@@ -6,7 +6,7 @@ use super::{
     growth, image, number, present, say, shop, sortie,
 };
 use crate::{
-    local_play,
+    local_chapter, local_play,
     local_present::Fate,
     local_quest::{self, Record},
 };
@@ -43,6 +43,8 @@ enum Kind {
     /// Presents are taken, or removed.
     Present(Fate),
     Costume,
+    /// The chapters up to one are skipped.
+    Skip,
 }
 /// What the player wants done, when it can be.
 enum Order {
@@ -56,7 +58,7 @@ impl Title {
         Self { table: image(table), ask, look, sent, answer, name, kind, asked: Cell::new(false), inside: Cell::new(false), answers: Cell::new(0) }
     }
 }
-pub(super) const TITLES: usize = 14;
+pub(super) const TITLES: usize = 15;
 pub(super) const fn titles() -> [Title; TITLES] {
     const fn enhance(i: usize) -> Title {
         let (name, way, table, functions, sent, answer) = REQUESTS[i];
@@ -77,6 +79,7 @@ pub(super) const fn titles() -> [Title; TITLES] {
         Title::new("use_present", Kind::Present(Fate::Taken), 0x140_6390, [0xb0_4690, 0xaf_9390], 0x9c, 0x170),
         Title::new("remove_present", Kind::Present(Fate::Removed), 0x140_6c30, [0xb0_2fb0, 0xaf_8480], 0x9c, 0x170),
         Title::new("unlock_spiritual_costume", Kind::Costume, 0x140_6ab0, [0xb0_44c0, 0xaf_9260], 0x88, 0x150),
+        Title::new("skip_singularity", Kind::Skip, 0x140_7470, [0xb0_3350, 0xaf_86e0], 0x88, 0x148),
     ]
 }
 /// What the progress' handler makes of its answer: a status and a code.
@@ -84,6 +87,8 @@ const PROGRESS: u64 = image(0x1c8_cb68);
 /// Where the player has their experience and their QP.
 const EXPERIENCE: u64 = PLAYER + 0x80;
 const MONEY: u64 = PLAYER + 0x3cc;
+/// The last chapter that they have skipped. Every answer says it again.
+pub(super) const LAST_SKIPPED: u64 = PLAYER + 0x1_b518;
 /// A quest's result in an answer or a request.
 const RESULT: u64 = 0xd0;
 const MOST_RESULTS: u64 = 32;
@@ -98,7 +103,10 @@ pub(super) fn title(t: Turn, function: u32) -> bool {
     if !(IMAGE..IMAGE + super::IMAGE_BYTES).contains(&manager) || t.get64(manager) != title.table {
         return false;
     }
-    if !matches!(title.kind, Kind::Progress | Kind::Points | Kind::BattleStart | Kind::BattleResult) && !growth::is_kept(t) {
+    if !matches!(title.kind, Kind::Progress | Kind::Points | Kind::BattleStart | Kind::BattleResult | Kind::Skip) && !growth::is_kept(t) {
+        return false;
+    }
+    if title.kind == Kind::Skip && !t.play.keeps_chapters() {
         return false;
     }
     if title.ask == function { ask(t, title, manager) } else { answer(t, title, manager) }
@@ -161,7 +169,12 @@ fn answer(t: Turn, title: &Title, manager: u64) -> bool {
         Kind::Costume => shop::unlock(t, manager).map(Order::Costume),
         _ => None,
     };
-    let refused = matches!(title.kind, Kind::Enhance(_) | Kind::Buy | Kind::Present(_) | Kind::Costume) && order.is_none();
+    let skipped = (title.kind == Kind::Skip).then(|| skip(t, manager)).flatten();
+    let refused = match title.kind {
+        Kind::Enhance(_) | Kind::Buy | Kind::Present(_) | Kind::Costume => order.is_none(),
+        Kind::Skip => skipped.is_none(),
+        _ => false,
+    };
     t.set32(manager + title.answer, if refused { 2 } else { 1 }); /* success */
     match (&order, title.kind) {
         (Some(Order::Enhance(order)), _) => order.say(t, manager + title.answer),
@@ -174,9 +187,13 @@ fn answer(t: Turn, title: &Title, manager: u64) -> bool {
     }
     let player = || (t.get32(EXPERIENCE), t.get32(MONEY));
     let before = player();
+    let last_skipped = skipped.unwrap_or_else(|| t.get32(LAST_SKIPPED));
     growth::through(t, || {
         t.call(t.get64(table + 0x48).wrapping_sub(IMAGE), &[manager]);
     });
+    if t.play.keeps_chapters() {
+        t.set32(LAST_SKIPPED, last_skipped);
+    }
     let after = player();
     if after != before && title.answers.get() < 64 {
         say!(
@@ -222,6 +239,16 @@ fn answer(t: Turn, title: &Title, manager: u64) -> bool {
         say!(t, "portable.local_title.answer {}: cmd_result 1 over the answer the original start reset (no list entry); pass={pass}", title.name);
     }
     t.answer(1)
+}
+
+/// The player skips the chapters up to one: it is stored, and said in the answer. The game then opens what follows.
+fn skip(t: Turn, manager: u64) -> Option<u32> {
+    let singularity = t.get32(manager + 0x9c);
+    let stored = t.play.storage().ok_or(crate::Status::Unavailable).and_then(|storage| local_chapter::skip(storage, singularity as i32));
+    say!(t, "portable.chapters skip up to {singularity}: store status {}", number(&stored));
+    stored.ok()?;
+    t.set32(manager + 0x3e8, singularity);
+    Some(singularity)
 }
 
 /// The stored results of the singularity that is asked for, through the game's own reader of a server's.

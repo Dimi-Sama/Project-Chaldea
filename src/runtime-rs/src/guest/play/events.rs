@@ -1,9 +1,11 @@
 //! What the title server says when a player starts. Of all of it only the events are given: the past ones that the installation
 //! still has the files of, in the answer's own lists, through the game's own readers.
-use super::{IMAGE, Play, Turn, image, say};
+use super::{IMAGE, Play, Turn, image, quests::LAST_SKIPPED, say};
 use crate::{
     boot_files::ffi::*,
+    local_chapter::{self, Boss},
     local_event::{Descriptor, Policy, Quest, archive, force_rows, open_rows, singularity_of_set},
+    local_quest,
 };
 use std::{
     ffi::{CStr, CString},
@@ -29,6 +31,18 @@ struct List {
     /// The bytes of an element, when it is a plain array.
     element: Option<u64>,
 }
+/// What the player has done in the chapters, and their bosses.
+const CHAPTERS: [List; 3] = [
+    List { name: "quest_boss_info_list", read: 0xe7_a460, assign: 0xad_b210, end: 0xaf_aac0, at: 0x418, element: Some(0x68) },
+    List { name: "quest_boss_progress_list", read: 0xe7_a5b0, assign: 0xad_b2a0, end: 0xaf_ab30, at: 0x448, element: Some(0x18) },
+    List { name: "quest_progress_list", read: 0xe7_aa50, assign: 0xe5_fdd0, end: 0x57_1070, at: 0x4b8, element: None },
+];
+/// The game's quests, and its functions that attach the chapters' quests to the player's, look at which are open, and open what
+/// follows a skipped chapter.
+const QUESTS: u64 = image(0x1c5_3660);
+const ATTACH: u64 = 0x79_7a40;
+const LOOK: u64 = 0x7a_aa50;
+const SKIP: u64 = 0x7a_a740;
 const LISTS: [List; 3] = [
     List { name: "tlf_open_setting_list", read: 0xe8_2410, assign: 0xe6_0ae0, end: 0x57_11d0, at: 0x4a0, element: None },
     List { name: "quest_force_setting_list", read: 0xe7_a900, assign: 0xad_b540, end: 0xaf_ac30, at: 0x470, element: Some(0x58) },
@@ -95,13 +109,13 @@ fn descriptor(t: Turn, entry: u64) -> Descriptor {
 }
 
 /// The installation's quests, read the way the game reads its files.
-fn read_quests(play: &Play) -> Vec<Quest> {
+fn read_quests(play: &Play) -> (Vec<Quest>, Vec<Boss>) {
     let files = play.host.files;
     if files.is_null() {
         say!(play, "portable.event.archive no file provider: no quest read");
-        return Vec::new();
+        return Default::default();
     }
-    let mut quests = Vec::new();
+    let (mut quests, mut bosses) = (Vec::new(), Vec::new());
     // SAFETY: the promise of `fgo_play_create`: the files are there, and no other thread uses them with their lock held.
     let found = unsafe {
         (play.host.files_lock)(1);
@@ -117,6 +131,7 @@ fn read_quests(play: &Play) -> Vec<Quest> {
                     let bytes = fgo_boot_files_read(file, text.as_mut_ptr().cast(), 1, text.len() as u64);
                     fgo_boot_files_close(file);
                     quests.extend(Quest::parse(&text[..bytes as usize]));
+                    bosses.extend(Boss::parse(&text[..bytes as usize]));
                 }
                 if quests.len() >= MOST_QUESTS || fgo_boot_files_find_next(search, entry.as_mut_ptr()) != 0 {
                     break;
@@ -132,7 +147,39 @@ fn read_quests(play: &Play) -> Vec<Quest> {
     } else {
         say!(play, "portable.event.archive no rom/single/quest_prop file in the installation");
     }
-    quests
+    (quests, bosses)
+}
+
+/// The chapters as the player has left them. Without it the Terminal knows only the first one after a start, and no pillar.
+fn give_chapters(t: Turn) {
+    let play = t.play;
+    let (_, bosses) = play.quests.get_or_init(|| read_quests(play));
+    if !bosses.is_empty() {
+        give(t, &CHAPTERS[0], local_chapter::info_rows(bosses).as_bytes());
+        give(t, &CHAPTERS[1], local_chapter::progress_rows(bosses).as_bytes());
+    }
+    let Some(storage) = play.stored() else { return };
+    match local_quest::load(storage).map(local_chapter::results) {
+        Ok(records) if !records.is_empty() => give(t, &CHAPTERS[2], local_quest::json(&records).as_bytes()),
+        Ok(_) => {}
+        Err(e) => say!(t, "portable.chapters the stored results cannot be read (status {})", e as u32),
+    }
+}
+/// The game has taken them: it looks at which quests and chapters are open now.
+fn open_chapters(t: Turn) {
+    for singularity in 0..=local_chapter::LAST as u64 {
+        t.call(ATTACH, &[QUESTS, singularity]);
+        t.call(LOOK, &[QUESTS, singularity]);
+    }
+    match t.play.stored().map(|storage| local_chapter::skipped(storage)) {
+        Some(Ok(Some(singularity))) => {
+            t.set32(LAST_SKIPPED, singularity as u32);
+            t.call(SKIP, &[QUESTS, singularity as u64]);
+            say!(t, "portable.chapters skipped up to {singularity}");
+        }
+        Some(Err(e)) => say!(t, "portable.chapters the skipped chapter cannot be read (status {})", e as u32),
+        _ => {}
+    }
 }
 
 fn give_archive(t: Turn) {
@@ -161,7 +208,7 @@ fn give_archive(t: Turn) {
         return say!(t, "portable.event.archive event descriptor table not readable ({first:x}..{end:x}): no event held");
     }
     let descriptors: Vec<_> = (first..end).step_by(ENTRY as usize).map(|entry| descriptor(t, entry)).collect();
-    let quests = play.quests.get_or_init(|| read_quests(play));
+    let (quests, _) = play.quests.get_or_init(|| read_quests(play));
     let Ok(held) = archive(&descriptors, quests, &policy) else {
         return say!(t, "portable.event.archive build refused: no event held");
     };
@@ -215,7 +262,13 @@ pub(super) fn answer(t: Turn) -> bool {
     let table = t.get64(MANAGER);
     t.set32(MANAGER + 0x98, 1);
     give_archive(t);
+    if t.play.keeps_chapters() {
+        give_chapters(t);
+    }
     t.call(t.get64(table + 0x48).wrapping_sub(IMAGE), &[MANAGER]);
+    if t.play.keeps_chapters() {
+        open_chapters(t);
+    }
     super::growth::give(t);
     t.call(t.get64(table + 0x50).wrapping_sub(IMAGE), &[MANAGER]);
     say!(t, "portable.start.answer EXPERIMENTAL net_mgr::start local code 1; response/progression contract unvalidated; pass={}", t.pass());

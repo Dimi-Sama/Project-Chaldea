@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.5 (2027-01-01)
+
+- **The story goes on after Orleans.** The Demon God Pillar appears once the last quest of a chapter is cleared, and the next chapter opens
+  after it. The game waited for its server to say that all players had brought the pillar down together.
+- **"Skip: Singularity Restoration" works**: it opens everything up to the fifth singularity. It ended in a communication error.
+- **Your chapters are there at once after a restart.** Before, Fuyuki had to be opened first to see Orleans again.
+
 ## 0.1.4 (2027-01-01)
 
 - **The gamepad works in the game's menus in every resolution.** The gold frame found the buttons at 1920x1080 only: in 1280x720 (Steam

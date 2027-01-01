@@ -520,6 +520,14 @@ function(fgo_add_guest_eh_comparison)
       DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/touch_focus.rs" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime-rs/src/touch_focus.rs" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime-rs/src/guest/places.rs")
     add_custom_target(touch_focus_tests ALL DEPENDS "${focus_tests}")
     add_test(NAME touch_focus_contract COMMAND "${focus_tests}")
+    # what is said of the chapters of Grand Order, the same way
+    set(chapter_tests "${CMAKE_BINARY_DIR}/local_chapter_tests${CMAKE_EXECUTABLE_SUFFIX}")
+    add_custom_command(OUTPUT "${chapter_tests}"
+      COMMAND "${CMAKE_COMMAND}" -E env "RUSTUP_HOME=${FGO_RUSTUP_HOME}" "CARGO_HOME=${FGO_CARGO_HOME}" "${rust_bin}/rustc${CMAKE_EXECUTABLE_SUFFIX}" --edition 2024 --test tests/local_chapter.rs -o "${chapter_tests}"
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" COMMENT "Chapter tests" VERBATIM
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/local_chapter.rs" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime-rs/src/local_chapter.rs" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime-rs/src/local_quest.rs" "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime-rs/src/blob.rs")
+    add_custom_target(local_chapter_tests ALL DEPENDS "${chapter_tests}")
+    add_test(NAME local_chapter_contract COMMAND "${chapter_tests}")
     add_executable(windows_compare tests/windows_compare.cpp)
     target_include_directories(windows_compare PRIVATE src/guest/boot/executor src/core)
     target_link_libraries(windows_compare PRIVATE fgo_runtime)

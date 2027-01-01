@@ -30,6 +30,7 @@ pub mod card_pictures;
 pub mod host;
 mod host_date;
 pub mod language_pack;
+pub mod local_chapter;
 pub mod local_event;
 pub mod local_growth;
 pub mod local_issue;

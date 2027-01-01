@@ -22,6 +22,7 @@ use crate::{
     blob::{ArcadeStorage, Result},
     boot_files::Files,
     card_box,
+    local_chapter::Boss,
     local_event::Quest,
     local_master::Card,
     local_profile::Reader,
@@ -113,7 +114,7 @@ pub struct Play {
     summon: summon::State,
     start_asked: Cell<bool>,
     /// The quests of the installation.
-    quests: OnceCell<Vec<Quest>>,
+    quests: OnceCell<(Vec<Quest>, Vec<Boss>)>,
     lottery: sortie::Lottery,
     /// The cards that the last sortie was answered with, until the game has taken them.
     offered: RefCell<Option<Vec<Card>>>,
@@ -171,6 +172,10 @@ impl Play {
     /// The same, if it can also be written.
     fn storage(&self) -> Option<&ArcadeStorage> {
         self.stored().filter(|s| s.write.is_some())
+    }
+    /// What came after the C++ version, which the comparison with it leaves out with `no_growth`.
+    fn keeps_chapters(&self) -> bool {
+        self.choices.quests && self.choices.growth
     }
     /// The local number of the player.
     fn seed(&self) -> u32 {
