@@ -64,7 +64,8 @@ and `user` alone.
 - Tried on **one** console, with firmware 14.00. Nobody has tried another one yet.
 - FSR 2 ends the game, so the menu does not offer it. FSR 4 and DLSS are not there. The game's own anti-aliasing works.
 - 120 pictures per second are not possible.
-- The gold frame is missing in most of the game's menus. This is corrected, and comes with the next PS5 kit. Until then use the touch pad.
+- The gamepad works in the game's menus since the kit of v0.1.5. With an older kit the gold frame is missing there: make the PS5 version again,
+  and replace `eboot.bin`, `sce_sys` and `sce_module`. Your saves stay.
 
 ## If it does not start
 

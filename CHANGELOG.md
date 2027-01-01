@@ -6,6 +6,7 @@
   after it. The game waited for its server to say that all players had brought the pillar down together.
 - **"Skip: Singularity Restoration" works**: it opens everything up to the fifth singularity. It ended in a communication error.
 - **Your chapters are there at once after a restart.** Before, Fuyuki had to be opened first to see Orleans again.
+- **A new PS5 kit**, with everything since 0.1.1: the gamepad in the game's menus, the skills and looks that stay, and the chapters.
 
 ## 0.1.4 (2027-01-01)
 
