@@ -309,7 +309,8 @@ impl Turn<'_> {
             0x88_96e0 if has_reader => return entry::login_step(self),
             0xaf_8240 if has_reader => return entry::ask(self),
             0xdd_f430 => deck::issue(self),
-            0xdd_9cc0 => return growth::deck(self, function),
+            0xdd_9cc0 => growth::deck(self),
+            0xdd_a3a0 => return growth::deck_done(self, function),
             0x28_4840 | 0x7e_76e0 | 0x7e_76a0 | 0x7e_7100 => return deck::tray(self, function),
             0xbf_7eb0 | 0x28_69b0 | 0xd3_d580 | 0xd3_ecb0 | 0xaa_1fb0 | 0xd4_7c90 => return shutdown::order(self, function),
             _ if !play.choices.title_server => {}

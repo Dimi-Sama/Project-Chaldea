@@ -2663,7 +2663,7 @@ static bool play_answers(cpu_t *s,unsigned rva){
     case 0xb044c0:case 0xaf9260:                                                   /* a costume */
     case 0x9cdff0:case 0xe4b280:                                                   /* the lottery of a sortie */
     case 0xddf430:case 0x284840:case 0x7e76e0:case 0x7e76a0:case 0x7e7100:         /* a card is issued, the tray */
-    case 0xdd9cc0:                                                                 /* the deck's Servants */
+    case 0xdd9cc0:case 0xdda3a0:                                                   /* the deck's Servants */
     case 0xbf7eb0:case 0x2869b0:case 0xd3d580:case 0xd3ecb0:case 0xaa1fb0:case 0xd47c90: /* the game's end */
         return gt_of(s)==p->main&&fgo_play_call(p->play.it,s,rva)!=0;
     }

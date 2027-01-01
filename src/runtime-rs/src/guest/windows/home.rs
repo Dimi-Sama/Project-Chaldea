@@ -115,7 +115,7 @@ impl Home {
             g.stretch(&self.frame_place, 1.46, row.height / 88.0);
         }
         g.show(&self.frame_node, marked.is_some());
-        for (line, said, colour) in [(&mut self.hints, hints, INK), (&mut self.notice, notice, GOLD)] {
+        for (line, said, colour) in [(&mut self.hints, hints, INK), (&mut self.notice, notice, INK)] {
             if let Some(line) = line {
                 line.say(g, said);
                 line.paint(g, colour, 1.0);

@@ -34,7 +34,7 @@ static const char *const n_corner[] = {"Top left", "Top right", "Bottom left", "
 static const char *const n_display[] = {"Original placement", "Window", "Full screen"};
 static const char *const t_mode[] = {"", "hdtv720", "wxga3", "hdtv1080", "wqhd", "uhd", "auto"};
 static const uint32_t mode_w[] = {0, 1280, 1600, 1920, 2560, 3840, 0}, mode_h[] = {0, 720, 900, 1080, 1440, 2160, 0};
-static const char *const n_mode[] = {"Platform default", "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160", "Auto (display)"};
+static const char *const n_mode[] = {"Default (automatic)", "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160", "Automatic"};
 static const char *const t_lang[] = {"ja", "en"};
 static const char *const n_lang[] = {"Japanese", "English (installed pack)"};
 static const char *const tab_names[TAB_COUNT] = {"Graphics", "Display", "Advanced", "Controls", "General"};

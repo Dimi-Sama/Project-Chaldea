@@ -577,6 +577,13 @@ unsafe extern "system" fn procedure(w: Hwnd, message: u32, a: usize, b: isize) -
     }
 }
 
+/// The pixels of the primary display, whatever its scaling in Windows is.
+pub fn primary_display() -> Option<[u32; 2]> {
+    let mut mode = DeviceMode { before: [0; 18], size: size_of::<DeviceMode>() as u16, extra: 0, between: [0; 17], picture: [0; 2], flags: 0, frequency: 0, after: [0; 8] };
+    // SAFETY: no name is the primary display; the structure says its size.
+    (unsafe { EnumDisplaySettingsA(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut mode) } != 0).then_some(mode.picture)
+}
+
 /// The part of Windows used here. What takes only a handle or a reference is safe: Windows checks handles.
 mod win32 {
     use std::ffi::{CStr, c_char, c_void};
@@ -651,17 +658,19 @@ mod win32 {
         pub flags: u32,
         pub device: [u8; 32],
     }
-    /// `DEVMODEA`: only the size and the refresh rate are read.
+    /// `DEVMODEA`: only the picture's size and the refresh rate are read.
     #[repr(C)]
     pub struct DeviceMode {
         pub before: [u16; 18],
         pub size: u16,
         pub extra: u16,
-        pub between: [u32; 20],
+        pub between: [u32; 17],
+        pub picture: [u32; 2],
+        pub flags: u32,
         pub frequency: u32,
         pub after: [u32; 8],
     }
-    const _: () = assert!(size_of::<MonitorInfo>() == 72 && size_of::<DeviceMode>() == 156 && std::mem::offset_of!(DeviceMode, frequency) == 120);
+    const _: () = assert!(size_of::<MonitorInfo>() == 72 && size_of::<DeviceMode>() == 156 && std::mem::offset_of!(DeviceMode, picture) == 108 && std::mem::offset_of!(DeviceMode, frequency) == 120);
     /// `MSG`.
     #[repr(C)]
     pub struct Message {
@@ -854,7 +863,7 @@ mod ffi {
                 }
             }
             if let Some(hz) = hz.as_mut() {
-                let mut mode = DeviceMode { before: [0; 18], size: size_of::<DeviceMode>() as u16, extra: 0, between: [0; 20], frequency: 0, after: [0; 8] };
+                let mut mode = DeviceMode { before: [0; 18], size: size_of::<DeviceMode>() as u16, extra: 0, between: [0; 17], picture: [0; 2], flags: 0, frequency: 0, after: [0; 8] };
                 let known = EnumDisplaySettingsA(info.device.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) != 0 && mode.frequency > 1;
                 *hz = if known { mode.frequency } else { 0 };
             }

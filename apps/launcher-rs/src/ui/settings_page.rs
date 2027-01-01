@@ -51,7 +51,6 @@ impl App {
                         "wxga3" => "1600 × 900".into(),
                         "wqhd" => "2560 × 1440".into(),
                         "uhd" => "3840 × 2160 (4K)".into(),
-                        "" if cfg!(windows) => "1920 × 1080".into(),
                         "hdtv1080" => "1920 × 1080".into(),
                         _ => t("Automatique", "Automatic").into(),
                     }, t("Taille de l'image calculée par le jeu. La 4K demande une bonne carte graphique.", "Size of the picture the game renders. 4K needs a strong graphics card.")),
@@ -114,11 +113,10 @@ impl App {
         let s = &mut self.set;
         match key {
             Key::Resolution => {
-                let modes = if cfg!(windows) { &RENDER_MODES[1..] } else { RENDER_MODES };
                 if self.cfg.render_mode.is_empty() {
-                    self.cfg.render_mode = if cfg!(windows) { "hdtv1080" } else { "auto" }.into();
+                    self.cfg.render_mode = "auto".into();
                 }
-                step(modes, &mut self.cfg.render_mode, by);
+                step(RENDER_MODES, &mut self.cfg.render_mode, by);
             }
             Key::Upscaler => step(UPSCALERS, &mut s.upscaler, by),
             Key::Quality => step(&QUALITIES[1..], &mut s.quality, by),

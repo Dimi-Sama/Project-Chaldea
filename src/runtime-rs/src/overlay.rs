@@ -146,7 +146,7 @@ const DEFAULTS: usize = 2;
 const ON_OFF: Names = &["Off", "On"];
 const MODES: [&str; 7] = ["", "hdtv720", "wxga3", "hdtv1080", "wqhd", "uhd", "auto"];
 const MODE_SIZES: [[u32; 2]; 7] = [[0, 0], [1280, 720], [1600, 900], [1920, 1080], [2560, 1440], [3840, 2160], [0, 0]];
-const MODE_NAMES: [&str; 7] = ["Platform default", "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160", "Auto (display)"];
+const MODE_NAMES: [&str; 7] = ["Default (automatic)", "1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160", "Automatic"];
 const UPSCALERS: [&str; 5] = ["Off", "AMD FSR 1 (whole frame)", "AMD FSR 2.2.1 (temporal)", "NVIDIA DLSS Super Resolution", "AMD FSR (SDK 2.4: FSR 4.1 / 3.1)"];
 const UPSCALERS_MISSING: [&str; 5] =
     ["Off", "AMD FSR 1 (whole frame)", "AMD FSR 2 (not in this build)", "NVIDIA DLSS (not available here: see Advanced)", "AMD FSR 4.1 / 3.1 (choose it in the launcher)"];

@@ -1,5 +1,17 @@
 # Changes
 
+## 0.1.3 (2027-01-01)
+
+- **Skill levels are no longer lost.** In 0.1.2, each time a deck was loaded, the skills that you had enhanced went back to level 1, and
+  that was saved. The levels lost that way cannot be found again.
+- **Servants keep their look after the deck is loaded**, and the support skill that you chose: they went back to the first ascension.
+- **You choose how a Servant looks in battle**: Formation, the "i" of a card, then the tab "バトルキャラ" (Battle Character). The stages that the
+  Servant has reached by ascending can be chosen, and the costumes that you have bought. The game kept this closed without its server. Your choice is kept after a restart.
+- **A sharper picture on 1440p, 4K and ultrawide displays** (Windows): the resolution is now automatic, and the game draws at 2560x1440 on a
+  display that has it. It drew at 1920x1080 on every display, stretched to fit. This needs more of the graphics card: when the game
+  becomes slower, choose 1920x1080 in Settings > Graphics. 4K can be chosen there too.
+- **The texts of the main menu and of the settings in the game are easy to read**: white letters had a light outline that ran into them.
+
 ## 0.1.2 (2026-12-31)
 
 - **QP, materials and Servants are kept.** What you win in a quest is there after the battle and after a restart.

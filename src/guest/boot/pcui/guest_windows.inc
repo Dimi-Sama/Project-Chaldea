@@ -103,10 +103,10 @@ void add_follow(void *s,H &node,H &out,u64 ae_image,const char *placeholder){
     out.v=0;call(s,0x2227e0,{A(&node),A(&out)});Sv v=sv(placeholder);call(s,0x22c9f0,{A(&out),ae_image,A(&v),1});}
 void follow_release(void *s,H &f){if(f.v)call(s,0x226a60,{A(&f)});f.v=0;}
 /* a TextComponent (type 11, 0x3cdd80) as the option window's withdraw title (0x3d0060): font 0x22f7c0 (id, width, height,
-   style), 0x22fb80 (its 0x10024), alignment 0x22fb50 (1 as there), text 0x22fd90 (UTF-8, copied) */
+   style), 0x22fb80 (its 0x10024), drawing style 0x22fb50, text 0x22fd90 (UTF-8, copied) */
 /* +0x48's low four bits (0x22fb50) are the drawing style: 1 = outlined as the original titles (0 = plain); +0x5c (0x22fb80)
    the layout flags, 0x10024 as the original title (centred on the node); `flags` overrides them (section 11.3) */
-void add_text(void *s,H &node,H &out,u32 size,const char *utf8,u32 align=1,u32 flags=0x10024){
+void add_text(void *s,H &node,H &out,u32 size,const char *utf8,u32 align=0,u32 flags=0x10024){
     out.v=0;call(s,0x3cdd80,{A(&node),A(&out)});
     call(s,0x22f7c0,{A(&out),0,size,size,2});call(s,0x22fb80,{A(&out),flags});call(s,0x22fb50,{A(&out),align});
     Sv v=sv(utf8);call(s,0x22fd90,{A(&out),A(&v)});}
@@ -149,7 +149,8 @@ void play_cue(void *s,const char *cue,float volume=1.0f){call(s,0xd327e0,{A(cue)
    stays the front end's own layer (fgo_frontend_view.native = 0). FGO_PC_UI=poc opens one test dialog instead. */
 /* text colours (TextComponent +0x4c, alpha in the top byte; bytes R, G, B in memory) */
 enum : u32 {C_RED=0xff8296ffu,C_INK=0xff6a3a20u,C_TEXT=0xffffffffu,C_GOLD=0xff50c8f0u,C_DIM=0xffd0d0d0u,C_OFF=0xff606060u,C_GOLD_DIM=0xff8ad8f0u};
-void text_colour(H &t,u32 argb,float opacity=1.0f){if(!t.v)return;M32(t.v+0x4c)=argb;memcpy((void*)(uintptr_t)(t.v+0x54),&opacity,4);}
+/* the light outline is for dark text on a picture; around light text it runs into the letters */
+void text_colour(void *s,H &t,u32 argb,float opacity=1.0f){if(!t.v)return;call(s,0x22fb50,{A(&t),argb==C_INK?1u:0u});M32(t.v+0x4c)=argb;memcpy((void*)(uintptr_t)(t.v+0x54),&opacity,4);}
 /* the node's world matrix (0x2314b0, as TextComponent's draw reads it): translation [3], [7] */
 bool node_world(void *s,H &n,float *x,float *y){if(!n.v)return false;const u64 m=call(s,0x2314b0,{n.v});if(!m)return false;
     memcpy(x,(void*)(uintptr_t)(m+12),4);memcpy(y,(void*)(uintptr_t)(m+28),4);return true;}
@@ -212,7 +213,7 @@ static constexpr float NAME_KEY_X0=-405.0f,NAME_KEY_DX=90.0f,NAME_KEY_Y0=-104.0f
 float portable_pc_ui_name_act_y(int rows){return NAME_KEY_Y0+(float)rows*NAME_KEY_DY+12.0f;}
 void portable_pc_ui_name_cell(void *s,H &parent,PcName::Cell &c,float x,float y,u32 size,const char *text){
     node_child(s,parent,c.n);node_name(s,c.n,"pcr_name");add_transform(s,c.n,c.tr);transform_move(c.tr,x,y);add_text(s,c.n,c.t,size,text);c.colour=0;}
-void portable_pc_ui_name_colour(PcName::Cell &c,u32 colour,float opacity=1.0f){if(c.t.v&&c.colour!=colour){text_colour(c.t,colour,opacity);c.colour=colour;}}
+void portable_pc_ui_name_colour(void *s,PcName::Cell &c,u32 colour,float opacity=1.0f){if(c.t.v&&c.colour!=colour){text_colour(s,c.t,colour,opacity);c.colour=colour;}}
 /* turned: another page comes in the same window, so the cells have to leave it (else they stay drawn under the new ones) */
 void portable_pc_ui_name_release(void *s,bool turned=false){
     auto &n=portable_pcui_name;if(!n.built)return;
@@ -240,15 +241,15 @@ void portable_pc_ui_name(void *s,PcWin &w,const fgo_frontend_view &v){
     std::string field;if(v.name[0]){field=v.name_before;if(v.field_focused)field+="|";field+=v.name+strlen(v.name_before);}
     else field=v.field_focused?"|":"Your Master's name";
     if(field!=n.field_text){text_set(s,n.field.t,field.c_str());n.field_text=field;}
-    portable_pc_ui_name_colour(n.field,!v.name[0]&&!v.field_focused?C_OFF:v.field_focused?C_GOLD:C_TEXT);
+    portable_pc_ui_name_colour(s,n.field,!v.name[0]&&!v.field_focused?C_OFF:v.field_focused?C_GOLD:C_TEXT);
     char count[24];snprintf(count,sizeof count,"%d / %d",v.name_chars,FGO_MASTER_NAME_MAX_CHARS);
     if(n.count_text!=count){text_set(s,n.count.t,count);n.count_text=count;}
     if(n.help_text!=v.name_help){text_set(s,n.help.t,v.name_help);n.help_text=v.name_help;}
-    portable_pc_ui_name_colour(n.help,v.problem?C_RED:v.checking?C_GOLD:C_DIM);
-    for(int pg=0;pg<FGO_OSK_PAGES;++pg)portable_pc_ui_name_colour(n.tab[pg],pg==v.osk_page?C_GOLD:C_DIM,pg==v.osk_page?1.0f:0.7f);
-    for(int i=0;i<n.keys;++i)portable_pc_ui_name_colour(n.key[i],v.osk_row==i/FGO_OSK_COLUMNS&&v.osk_col==i%FGO_OSK_COLUMNS?C_GOLD:C_TEXT);
+    portable_pc_ui_name_colour(s,n.help,v.problem?C_RED:v.checking?C_GOLD:C_DIM);
+    for(int pg=0;pg<FGO_OSK_PAGES;++pg)portable_pc_ui_name_colour(s,n.tab[pg],pg==v.osk_page?C_GOLD:C_DIM,pg==v.osk_page?1.0f:0.7f);
+    for(int i=0;i<n.keys;++i)portable_pc_ui_name_colour(s,n.key[i],v.osk_row==i/FGO_OSK_COLUMNS&&v.osk_col==i%FGO_OSK_COLUMNS?C_GOLD:C_TEXT);
     for(int a=0;a<4;++a){if(n.act_text[a]!=v.osk_action[a]){text_set(s,n.act[a].t,v.osk_action[a]);n.act_text[a]=v.osk_action[a];}
-        portable_pc_ui_name_colour(n.act[a],v.osk_row==v.osk_rows&&v.osk_col==a?C_GOLD:C_TEXT);}
+        portable_pc_ui_name_colour(s,n.act[a],v.osk_row==v.osk_rows&&v.osk_col==a?C_GOLD:C_TEXT);}
 }
 /* a pointer press on the name step (content-relative positions of portable_pc_ui_name) */
 bool portable_pc_ui_name_hit(void *s,PcWin &w,float gx,float gy){
@@ -327,21 +328,21 @@ void portable_pc_ui_content(void *s,PcWin &w,const char *title,const char *body,
             if(!art){node_reserve(s,b.node,1);node_child(s,b.node,b.tn);node_name(s,b.tn,"pcr_button_label");add_transform(s,b.tn,b.ttr);add_text(s,b.tn,b.t,0x1e,buttons[i].label);}}
         /* the controller / keyboard prompts and the notice: on the root, outside the window */
         if(hints&&*hints){node_child(s,w.root,w.hint_node);node_name(s,w.hint_node,"pcr_hints");add_transform(s,w.hint_node,w.hint_tr);transform_move(w.hint_tr,960.0f,1046.0f);
-            add_text(s,w.hint_node,w.hint_t,0x18,hints);text_colour(w.hint_t,C_INK);}
+            add_text(s,w.hint_node,w.hint_t,0x18,hints);text_colour(s,w.hint_t,C_INK);}
         if(notice&&*notice){node_child(s,w.root,w.note_node);node_name(s,w.note_node,"pcr_notice");add_transform(s,w.note_node,w.note_tr);transform_move(w.note_tr,960.0f,132.0f);
-            add_text(s,w.note_node,w.note_t,0x1c,notice);text_colour(w.note_t,C_GOLD);}
+            add_text(s,w.note_node,w.note_t,0x1c,notice);text_colour(s,w.note_t,C_INK);}
     }
     /* focus, enabled and selection: colours and button states only */
     bool framed=false;
     for(int i=0;i<w.rows&&i<nrows;++i){auto &r=w.row[i];const auto &v=rows[i];
         if(v.focused&&w.frame_node.v&&!r.img.v){transform_move(w.frame_tr,0.0f,r.y);if(r.h>60.0f)transform_scale(w.frame_tr,2.95f,0.98f);else transform_scale(w.frame_tr,2.95f,0.72f);framed=true;}
         if(r.img.v){const u32 want=v.focused||v.selected?ST_ON:ST_OFF;if(r.state!=want){image_state(s,r.img,want);r.state=want;}continue;}
-        text_colour(r.t,v.focused?C_GOLD:v.enabled?C_TEXT:C_OFF,v.enabled?1.0f:0.6f);
-        if(r.dt.v)text_colour(r.dt,v.focused?C_GOLD_DIM:C_DIM,v.enabled?1.0f:0.6f);
-        if(v.selected&&!v.focused)text_colour(r.t,C_GOLD_DIM);}
+        text_colour(s,r.t,v.focused?C_GOLD:v.enabled?C_TEXT:C_OFF,v.enabled?1.0f:0.6f);
+        if(r.dt.v)text_colour(s,r.dt,v.focused?C_GOLD_DIM:C_DIM,v.enabled?1.0f:0.6f);
+        if(v.selected&&!v.focused)text_colour(s,r.t,C_GOLD_DIM);}
     if(w.frame_node.v&&framed!=w.framed){node_visible(s,w.frame_node,framed);w.framed=framed;}
     for(int i=0;i<w.buttons&&i<nbuttons;++i){auto &b=w.btn[i];
-        if(b.text){text_colour(b.t,!buttons[i].enabled?C_OFF:buttons[i].focused?C_GOLD:C_TEXT);continue;}   /* the frame stays, the label shows the focus */
+        if(b.text){text_colour(s,b.t,!buttons[i].enabled?C_OFF:buttons[i].focused?C_GOLD:C_TEXT);continue;}   /* the frame stays, the label shows the focus */
         const u32 want=!buttons[i].enabled?ST_NONE:buttons[i].focused?ST_ON:ST_OFF;
         if(b.b.v&&b.state!=want){image_state(s,b.b,want);b.state=want;}}
 }
@@ -463,9 +464,9 @@ PcSet portable_pcui_set;
 PcWin portable_pcui_set_dialog;
 void portable_pc_ui_set_cell(void *s,H &parent,PcSet::Cell &c,float x,float y,u32 size,const char *text,u32 flags=0x10024){
     node_child(s,parent,c.n);node_name(s,c.n,"pcr_set_text");add_transform(s,c.n,c.tr);transform_move(c.tr,x,y);
-    add_text(s,c.n,c.t,size,text,1,flags);c.colour=0;c.text=text;}
+    add_text(s,c.n,c.t,size,text,0,flags);c.colour=0;c.text=text;}
 void portable_pc_ui_set_text(void *s,PcSet::Cell &c,const char *text,u32 colour,float opacity=1.0f){
-    if(!c.t.v)return;if(c.text!=text){text_set(s,c.t,text);c.text=text;}if(c.colour!=colour){text_colour(c.t,colour,opacity);c.colour=colour;}}
+    if(!c.t.v)return;if(c.text!=text){text_set(s,c.t,text);c.text=text;}if(c.colour!=colour){text_colour(s,c.t,colour,opacity);c.colour=colour;}}
 void portable_pc_ui_set_drop(void *s,PcSet::Cell &c){text_release(s,c.t);transform_release(s,c.tr);node_release(s,c.n);c.text.clear();c.colour=0;}
 /* components first, then the nodes (the page's children go with the page node when the window is released) */
 void portable_pc_ui_set_content_release(void *s){
@@ -517,7 +518,7 @@ void portable_pc_ui_set_content(void *s,const fgo_overlay_menu_view &v){
             add_image(s,x.n,x.b);image_bind(s,x.b,set==2?u.opt_scene:set?u.menu_scene:u.key_scene,layer,art?ST_OFF:8u,!art);x.state=art?ST_OFF:8u;x.text=!art;
             if(!art){node_reserve(s,x.n,1);node_child(s,x.n,x.tn);node_name(s,x.tn,"pcr_button_label");add_transform(s,x.tn,x.ttr);add_text(s,x.tn,x.t,0x1e,v.button[b]);}}
         node_child(s,w.root,w.hint_node);node_name(s,w.hint_node,"pcr_hints");add_transform(s,w.hint_node,w.hint_tr);transform_move(w.hint_tr,960.0f,1046.0f);
-        add_text(s,w.hint_node,w.hint_t,0x18,"");text_colour(w.hint_t,C_INK);
+        add_text(s,w.hint_node,w.hint_t,0x18,"");text_colour(s,w.hint_t,C_INK);
         w.content_built=true;
     }
     for(int t=0;t<v.tabs&&t<FGO_MENU_VIEW_TABS;++t)portable_pc_ui_set_text(s,w.tab[t],v.tab_name[t],t==v.tab?C_GOLD:C_DIM,t==v.tab?1.0f:0.75f);
@@ -532,7 +533,7 @@ void portable_pc_ui_set_content(void *s,const fgo_overlay_menu_view &v){
         if(f){transform_move(w.focus_tr,0.0f,SET_ROW_Y0+SET_ROW_DY*(float)i);framed=true;}}
     node_visible(s,w.focus_node,framed);
     for(int b=0;b<w.buttons;++b){auto &x=w.btn[b];const bool f=v.focus==v.rows&&v.button_focus==b&&!v.confirm;
-        if(x.text){text_colour(x.t,f?C_GOLD:C_TEXT);continue;}const u32 want=f?ST_ON:ST_OFF;if(x.state!=want){image_state(s,x.b,want);x.state=want;}}
+        if(x.text){text_colour(s,x.t,f?C_GOLD:C_TEXT);continue;}const u32 want=f?ST_ON:ST_OFF;if(x.state!=want){image_state(s,x.b,want);x.state=want;}}
     /* under a pending confirmation the page's own help and prompts give way to the confirmation's */
     portable_pc_ui_set_text(s,w.help,v.confirm?"":v.status[0]?v.status:v.help,v.status[0]?C_GOLD:C_DIM);
     if(w.hint_node.v)node_visible(s,w.hint_node,!v.confirm);

@@ -3,7 +3,7 @@
 //!
 //! A tree of nodes; each has components (a place, a picture, a text ...). Both are counted by the game: a handle here is one
 //! reference, given back with `release`.
-use super::Host;
+use super::{Host, paint::INK};
 use crate::guest::eh::machine::{Cpu, Memory};
 use std::{cell::Cell, ffi::CStr, ptr::null};
 
@@ -219,18 +219,18 @@ impl<'a> Game<'a> {
         self.place(node, out);
         self.move_to(out, x, y);
     }
-    fn write(&self, thing: &impl Counted, fields: [(u64, u32); 2]) {
+    fn write(&self, thing: &impl Counted, fields: &[(u64, u32)]) {
         if thing.there() {
-            for (field, value) in fields {
+            for &(field, value) in fields {
                 self.memory.set(thing.get() + field, value);
             }
         }
     }
     pub fn move_to(&self, place: &Place, x: f32, y: f32) {
-        self.write(place, [(0x34, x.to_bits()), (0x44, y.to_bits())]);
+        self.write(place, &[(0x34, x.to_bits()), (0x44, y.to_bits())]);
     }
     pub fn stretch(&self, place: &Place, x: f32, y: f32) {
-        self.write(place, [(0x28, x.to_bits()), (0x3c, y.to_bits())]);
+        self.write(place, &[(0x28, x.to_bits()), (0x3c, y.to_bits())]);
     }
     /// The node follows this mark of a picture.
     pub fn follow(&self, node: &Node, out: &Follow, animation: u64, mark: &CStr) {
@@ -301,7 +301,7 @@ impl<'a> Game<'a> {
         self.call(0x3c_dd80, &[node.at(), out.empty()]);
         self.call(0x22_f7c0, &[out.at(), 0, size.into(), size.into(), 2]);
         self.call(0x22_fb80, &[out.at(), layout.into()]);
-        self.call(0x22_fb50, &[out.at(), 1]);
+        self.call(0x22_fb50, &[out.at(), 0]);
         self.call(0x22_fd90, &[out.at(), Span::of(text).at()]);
     }
     pub fn say(&self, text: &Text, new: &CStr) {
@@ -309,8 +309,12 @@ impl<'a> Game<'a> {
             self.call(0x22_fd90, &[text.at(), Span::of(new).at()]);
         }
     }
+    /// The game's light outline is for dark text on a picture; around light text it runs into the letters.
     pub fn paint(&self, text: &Text, colour: u32, opacity: f32) {
-        self.write(text, [(0x4c, colour), (0x54, opacity.to_bits())]);
+        if text.there() {
+            self.call(0x22_fb50, &[text.at(), (colour == INK).into()]);
+        }
+        self.write(text, &[(0x4c, colour), (0x54, opacity.to_bits())]);
     }
     /// A sound of the game, by its name.
     pub fn sound(&self, name: &CStr) {

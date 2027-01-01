@@ -438,7 +438,7 @@ impl Window {
             g.child(&self.root, &self.notice_node, c"pcr_notice");
             g.place_at(&self.notice_node, &self.notice_place, 960.0, 132.0);
             g.text(&self.notice_node, &self.notice, 0x1c, c.notice, CENTRED);
-            g.paint(&self.notice, GOLD, 1.0);
+            g.paint(&self.notice, INK, 1.0);
         }
     }
     fn look(&self, g: &Game, art: &Art, name: &CStr, x: f32, y: f32) -> Row {

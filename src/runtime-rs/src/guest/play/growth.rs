@@ -3,7 +3,7 @@
 //! nothing: what the player had stays, and is kept with the Master (`local_growth.rs`).
 use super::{
     super::eh::machine::{Memory, R8, R9, RCX, RDX},
-    PLAYER, Play, Turn, number, present, say, shop,
+    PLAYER, Play, Turn, image, number, present, say, shop,
 };
 use crate::{
     local_growth::{self, BAGS, Growth, Servant},
@@ -119,8 +119,19 @@ fn read(m: Memory) -> Option<(Growth, [Vec<i32>; BAGS])> {
     Some((growth, known))
 }
 
-/// One of the Servants, through the game's own reader of a server's.
+/// One of the Servants, through the game's own reader of a server's. What the player chose (the support skill, the looks, the
+/// picture) it takes only where nothing is chosen, and a card has already chosen for a Servant who is there.
 pub(super) fn give_servant(t: Turn, servant: &Servant) {
+    if let Some(s) = node_of(t.m.memory, servant.id).map(|node| node + 0x28) {
+        if servant.words[14] >= 0 {
+            t.set32(s + 0x38, u32::MAX);
+        }
+        for (at, chosen) in [(0x68, servant.looks[0]), (0x6a, servant.looks[1]), (0x8c, servant.picture)] {
+            if chosen != u16::MAX {
+                t.m.memory.set(s + at, u16::MAX);
+            }
+        }
+    }
     let text = servant.json();
     t.with_room(text.len() as u64 + ELEMENT + 0x40, |room| {
         let (json, element, copy) = (room, room + 0x20, room + 0x20 + ELEMENT);
@@ -133,12 +144,15 @@ pub(super) fn give_servant(t: Turn, servant: &Servant) {
         t.call(0x12_16a0, &[json]);
     });
 }
+fn node_of(m: Memory, id: u16) -> Option<u64> {
+    nodes(m, SERVANTS)?.into_iter().find(|node| m.get::<u16>(node + 0x20) == id)
+}
 pub(super) fn servant_of(m: Memory, id: u16) -> Option<Servant> {
-    nodes(m, SERVANTS)?.into_iter().find(|node| m.get::<u16>(node + 0x20) == id).and_then(|node| servant(m, node))
+    node_of(m, id).and_then(|node| servant(m, node))
 }
 /// Where it is noted how far a Servant has a costume.
 pub(super) fn costume(m: Memory, servant: u16, look: u16) -> Option<u64> {
-    let node = nodes(m, SERVANTS)?.into_iter().find(|node| m.get::<u16>(node + 0x20) == servant)?;
+    let node = node_of(m, servant)?;
     let (first, end) = (m.get::<u64>(node + 0x28 + 0x70), m.get::<u64>(node + 0x28 + 0x78));
     if end < first || (end - first) / 8 > MOST_LIST {
         return None;
@@ -248,14 +262,20 @@ pub(super) fn through(t: Turn, take: impl FnOnce()) {
     present::count(t.play, t.m.memory);
 }
 
-/// The game makes its list of Servants anew from the cards in the deck, all as they were when they were printed. A server
-/// would then say what has become of them: they get back what they had.
-pub(super) fn deck(t: Turn, function: u32) -> bool {
+/// The game makes its list of Servants anew from the cards in the deck, all as they were when they were printed: what they
+/// are now is stored before.
+pub(super) fn deck(t: Turn) {
+    if is_kept(t) {
+        store(t.play, t.m.memory);
+    }
+}
+/// Right after it the game puts all of them back to their first skill levels and support skill. A server would then say what
+/// has become of them: they get back what they had.
+pub(super) fn deck_done(t: Turn, function: u32) -> bool {
     let growth = &t.play.growth;
     if growth.inside.get() || !is_kept(t) {
         return false;
     }
-    store(t.play, t.m.memory);
     growth.inside.set(true);
     let result = t.call(function.into(), &[RCX, RDX, R8, R9].map(|register| t.m.general(register)));
     growth.inside.set(false);
@@ -272,9 +292,18 @@ pub(super) fn deck(t: Turn, function: u32) -> bool {
     t.answer(result)
 }
 
+/// The server of the arcades told the game what is closed. Without it the game closes the choice of a Servant's look and of
+/// their command cards' (Details > Battle Character); that server had both open.
+const LOOKS_CLOSED: [u64; 2] = [image(0x1c7_b0d4), image(0x1c7_b0d8)];
+
 /// Looks at the player from time to time while they are in the menus, where they spend what they have.
 pub(super) fn watch(play: &Play, m: Memory) {
     if play.pass().is_multiple_of(EVERY) {
+        for at in LOOKS_CLOSED {
+            if m.get::<u32>(at) == 1 {
+                m.set(at, 0u32);
+            }
+        }
         store(play, m);
     }
 }

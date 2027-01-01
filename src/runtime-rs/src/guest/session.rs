@@ -323,10 +323,17 @@ fn graphics_settings() {
         }
     }
 }
+/// 1440p on a display that has it, on which a 1080p picture would be blurred; 4K is for the player to choose.
+#[cfg(windows)]
+fn automatic(display: Option<[u32; 2]>) -> &'static str {
+    display.filter(|[w, h]| *w >= 2560 && *h >= 1440).map_or("hdtv1080", |_| "wqhd")
+}
 /// The game's own display mode for this session (FGO_RENDER_MODE).
 fn render_mode(vulkan: bool) -> Result<(u32, u32), c_int> {
     let asked = setting("FGO_RENDER_MODE");
-    let request = asked.as_deref().unwrap_or(if cfg!(windows) { "hdtv1080" } else { "auto" });
+    #[cfg(windows)]
+    let asked = asked.filter(|name| name != "auto").or_else(|| Some(if vulkan { automatic(crate::window_win32::primary_display()) } else { "hdtv1080" }.into()));
+    let request = asked.as_deref().unwrap_or("auto");
     let select = |request: &str, (width, height): (u32, u32)| {
         let mut mode = MaybeUninit::<RenderMode>::uninit();
         // SAFETY: a C string, and room for the answer, which is there with `Ok`.
@@ -895,4 +902,13 @@ pub unsafe extern "C" fn fgo_session_main(argc: c_int, argv: *const *const c_cha
             FAILED
         }
     })
+}
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn the_picture_follows_the_display() {
+        let of = |w, h| super::automatic(Some([w, h]));
+        assert_eq!([of(2560, 1440), of(3440, 1440), of(3840, 2160)], ["wqhd"; 3]);
+        assert_eq!([of(1920, 1080), of(1920, 1200), of(2560, 1080), super::automatic(None)], ["hdtv1080"; 4]);
+    }
 }
