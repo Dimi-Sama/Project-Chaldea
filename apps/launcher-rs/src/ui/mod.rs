@@ -60,6 +60,8 @@ enum Entry {
 enum Dialog {
     Restore { id: String, backup: String },
     Rename { id: String, text: String },
+    /// A new version is here: what is in it. Shown since then.
+    Update { version: String, notes: Vec<String>, since: Instant },
 }
 
 pub struct App {
@@ -91,6 +93,8 @@ pub struct App {
     /// Where this launcher is, when it may replace itself.
     pub place: Option<Place>,
     pub update: update::Updater,
+    /// The new version that the player was told about.
+    update_told: String,
     game: Preparer,
     /// The last preparation result shown as a message.
     game_told: game::Status,
@@ -139,6 +143,7 @@ impl App {
             build: (String::new(), Build::Unreadable),
             place: None,
             update: update::Updater::default(),
+            update_told: String::new(),
             game: Preparer::default(),
             game_told: game::Status::Idle,
             preparing_since: Instant::now(),
@@ -269,6 +274,17 @@ impl App {
             update::Status::Idle => return own,
         };
         format!("{own}  ·  {now}")
+    }
+    pub fn offer_update(&mut self, version: String, notes: Vec<String>) {
+        self.update_told.clone_from(&version);
+        self.dialog = Some(Dialog::Update { version, notes, since: Instant::now() });
+    }
+    /// Once for each version, when the player is at the start page and nothing else is going on.
+    fn follow_update(&mut self) {
+        let free = self.page == Page::Home && self.dialog.is_none() && self.picker.is_none() && self.session.is_none() && !self.game.busy();
+        if let Some(version) = self.update_ready().filter(|v| free && *v != self.update_told) {
+            self.offer_update(version, self.update.notes());
+        }
     }
     /// The new launcher takes the place of this one, and is started.
     fn update_now(&mut self, ctx: &Context) {
@@ -447,6 +463,7 @@ impl App {
         self.follow_english();
         self.follow_upscalers(ctx);
         self.follow_game(ctx);
+        self.follow_update();
         if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned())) {
             self.take(ctx, &path);
         }
@@ -569,7 +586,7 @@ impl App {
         } else {
             vec![(self.tr("Choisir le dossier du jeu", "Choose the game folder"), Entry::Folder), (self.tr("Choisir une archive (zip, rar, 7z)", "Choose an archive (zip, rar, 7z)"), Entry::Archive)]
         };
-        let update = self.update_ready().map(|v| format!("{} {v}", self.tr("Redémarrer en version", "Restart into version")));
+        let update = self.update_ready().map(|v| format!("{} {v}", self.tr("Mettre à jour en", "Update to")));
         entries.extend([
             (self.tr("Réglages", "Settings"), Entry::Page(Page::Settings)),
             (self.tr("Masters", "Masters"), Entry::Page(Page::Masters)),
@@ -626,7 +643,11 @@ impl App {
             Some(Entry::Folder) => self.pick(ui.ctx(), false),
             Some(Entry::Archive) => self.pick(ui.ctx(), true),
             Some(Entry::Page(page)) => self.open(page),
-            Some(Entry::Update) => self.update_now(ui.ctx()),
+            Some(Entry::Update) => {
+                if let Some(version) = self.update_ready() {
+                    self.offer_update(version, self.update.notes());
+                }
+            }
             Some(Entry::Quit) => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
             None => {}
         }
@@ -833,14 +854,24 @@ impl App {
 
     fn dialog(&mut self, ui: &mut Ui, full: Rect, acts: &[Act]) {
         let Some(mut dialog) = self.dialog.take() else { return };
-        let r = Rect::from_center_size(full.center(), vec2(620.0, 220.0));
+        let mut r = Rect::from_center_size(full.center(), vec2(620.0, 220.0));
+        let mut words = [self.tr("Annuler", "Cancel"), self.tr("Valider", "Confirm")];
+        /* one line for each point, or two */
+        let mut points = Vec::new();
+        if let Dialog::Update { notes, .. } = &dialog {
+            words = [self.tr("Plus tard", "Later"), self.tr("Mettre à jour", "Update now")];
+            points = notes.iter().map(|n| ui.painter().layout(n.clone(), body(17.0), TEXT, r.width() - 76.0)).collect();
+            let high = points.iter().map(|g| g.size().y + 9.0).sum::<f32>();
+            r = Rect::from_center_size(full.center(), vec2(620.0, (if points.is_empty() { 190.0 } else { 216.0 + high }).min(full.height() - 20.0)));
+        }
         let title = match &dialog {
             Dialog::Restore { backup, .. } => format!("{} {} ?", self.tr("Restaurer la sauvegarde du", "Restore the backup of"), readable_stamp(backup)),
             Dialog::Rename { .. } => self.tr("Nom affiché dans le launcher", "Label shown in the launcher").into(),
+            Dialog::Update { version, .. } => format!("{} {version} {}", self.tr("La version", "Version"), self.tr("est prête", "is ready")),
         };
         let mut ok = false;
         let mut cancel = acts.contains(&Act::Back);
-        egui::Area::new(Id::unique("dialog-area")).order(egui::Order::Foreground).fixed_pos(full.min).show(ui.ctx(), |ui| {
+        egui::Area::new(Id::unique("dialog-area")).fade_in(false).order(egui::Order::Foreground).fixed_pos(full.min).show(ui.ctx(), |ui| {
             /* a layer of its own, above the page */
             let p = ui.painter().with_clip_rect(full);
             p.rect_filled(full, 0, alpha(NIGHT, 0.82));
@@ -858,8 +889,23 @@ impl App {
                     paragraph(&p, r.min + vec2(28.0, 72.0), r.width() - 56.0, self.lang.pick("La partie actuelle est d'abord gardée en secours, rien n'est perdu.", "The current save is backed up first, nothing is lost."), body(16.0), SOFT);
                     ok |= acts.contains(&Act::Accept);
                 }
+                Dialog::Update { since, .. } => {
+                    let mut y = r.top() + 72.0;
+                    if !points.is_empty() {
+                        p.text(pos2(r.left() + 28.0, y), Align2::LEFT_TOP, self.tr("Nouveautés", "What's new"), bold(15.0), GOLD);
+                        y += 30.0;
+                    }
+                    for g in &points {
+                        p.circle_filled(pos2(r.left() + 33.0, y + 11.0), 3.0, GOLD);
+                        p.galley(pos2(r.left() + 48.0, y), g.clone(), TEXT);
+                        y += g.size().y + 9.0;
+                    }
+                    p.text(pos2(r.left() + 28.0, y + 8.0), Align2::LEFT_TOP, self.tr("Tes sauvegardes et tes réglages restent.", "Your saves and settings stay."), body(15.0), SOFT);
+                    /* a press that was meant for the page below does not count */
+                    ok |= since.elapsed() > Duration::from_millis(700) && acts.contains(&Act::Accept);
+                }
             }
-            for (k, label) in [self.tr("Annuler", "Cancel"), self.tr("Valider", "Confirm")].into_iter().enumerate() {
+            for (k, label) in words.into_iter().enumerate() {
                 let b = Rect::from_min_size(pos2(r.right() - 308.0 + k as f32 * 144.0, r.bottom() - 62.0), vec2(136.0, 40.0));
                 let response = ui.interact(b, Id::unique(("dialog-button", k)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
                 button(&p, b, label, k == 1);
@@ -876,6 +922,7 @@ impl App {
             return;
         }
         let result = match &dialog {
+            Dialog::Update { .. } => return self.update_now(ui.ctx()),
             Dialog::Restore { id, backup } => self.store().restore(id, backup).map(|()| self.tr("Sauvegarde restaurée.", "Backup restored.")),
             Dialog::Rename { id, text } => self.store().set_label(id, text).map(|()| self.tr("Nom enregistré.", "Label saved.")),
         };

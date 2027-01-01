@@ -1,13 +1,25 @@
 //! Where the game can be touched now. The game's touch screen task keeps a list of touch areas, and most of the menus put
 //! their buttons in the table of a "touch report" area, each with its corners and its name. It is only read, never changed.
-//! All sizes are of the game's screen of 1920x1080.
+//! All sizes are of a screen of 1920x1080. The game gives those of its menus in the size that it draws in.
 
 /// The touch screen's manager (null while there is none).
 const MANAGER: u64 = 0x1_41f1_1ee8;
 const REPORT: u64 = 0x1_414e_a940;
 const BUTTON: u64 = 0x1_4132_a690;
-/// The size of the coordinates that areas are given in, when it is that of the game's screen.
-const FULL: u32 = 16;
+/// The game's screen modes: width, height, kind, left, top of the picture, its width and height.
+const MODES: u64 = 0x1_4131_5ee0;
+const MODE_COUNT: u32 = 18;
+/// From the sizes of a screen mode to those of `SCREEN`, as the game itself does it: from the middle.
+#[derive(Clone, Copy)]
+struct Measure {
+    middle: [f32; 2],
+    scale: f32,
+}
+impl Measure {
+    fn to_screen(self, c: [f32; 4]) -> [f32; 4] {
+        std::array::from_fn(|i| (c[i] - self.middle[i % 2]) * self.scale + SCREEN[i % 2] / 2.0)
+    }
+}
 pub const SCREEN: [f32; 2] = [1920.0, 1080.0];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,10 +118,17 @@ impl Reader<'_> {
         out.sort_by_key(|p| (std::cmp::Reverse(p.layer), p.kind != Kind::Widget));
         Some(out)
     }
+    fn measure(&self, mode: u32) -> Option<Measure> {
+        let at = (mode < MODE_COUNT).then_some(MODES + 28 * u64::from(mode))?;
+        let (wide, high, picture) = (self.u32(at)?, self.u32(at + 4)?, self.u32(at + 20)?);
+        let good = |n: u32| (1..=16384).contains(&n);
+        (good(wide) && good(high) && good(picture)).then(|| Measure { middle: [wide as f32 / 2.0, high as f32 / 2.0], scale: SCREEN[0] / picture as f32 })
+    }
     fn area(&self, area: u64, out: &mut Vec<Place>) -> Option<()> {
-        if self.byte(area + 0x34)? == 0 || self.u32(area + 0x24)? != FULL {
+        if self.byte(area + 0x34)? == 0 {
             return None;
         }
+        let measure = self.measure(self.u32(area + 0x24)?)?;
         let (table, layer, id) = (self.u64(area)?, self.u32(area + 12)?, self.u32(area + 8)?);
         let [x, y, radius, right] = self.four(area + 16)?;
         let bottom = f32::from_bits(self.u32(area + 32)?);
@@ -119,7 +138,7 @@ impl Reader<'_> {
             BUTTON => Kind::Button,
             _ => Kind::Area,
         };
-        out.push(Place { corners, layer, kind, area, id, name: String::new() });
+        out.push(Place { corners: measure.to_screen(corners), layer, kind, area, id, name: String::new() });
         if kind != Kind::Report {
             return Some(());
         }
@@ -140,8 +159,31 @@ impl Reader<'_> {
                 continue;
             }
             let name = quick.name(node + 0x40)?;
-            out.push(Place { corners, layer, kind: Kind::Named, area, id: quick.u32(node + 0x20)?, name });
+            out.push(Place { corners: measure.to_screen(corners), layer, kind: Kind::Named, area, id: quick.u32(node + 0x20)?, name });
         }
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same button in the game's sizes for 720p, 1080p and 4K.
+    #[test]
+    fn a_button_is_at_the_same_place_in_every_size() {
+        for (mode, wide, high) in [(15, 1280_u32, 720_u32), (16, 1920, 1080), (17, 3840, 2160)] {
+            let table = [wide, high, 3, 0, 0, wide, high].map(u32::to_le_bytes).concat();
+            let from = MODES + 28 * u64::from(mode);
+            let read = |at: u64, to: &mut [u8]| {
+                let part = at.checked_sub(from).and_then(|i| table.get(i as usize..)?.get(..to.len()));
+                part.map(|part| to.copy_from_slice(part)).is_some()
+            };
+            let k = wide as f32 / 1920.0;
+            let reader = Reader(&read, &read);
+            let corners = reader.measure(mode).unwrap().to_screen([1538.0 * k, 960.0 * k, 1846.0 * k, 1060.0 * k]);
+            assert!(corners.iter().zip([1538.0, 960.0, 1846.0, 1060.0]).all(|(a, b)| (a - b).abs() < 0.01), "{corners:?}");
+            assert!(reader.measure(MODE_COUNT).is_none());
+        }
     }
 }

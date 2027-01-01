@@ -19,6 +19,14 @@ your PC, compiles it, and runs it on a runtime written mostly in Rust, with a Vu
 
 ![A battle in Orleans](docs/images/battle.jpg)
 
+> [!TIP]
+> **What's new in 0.1.4**
+> - The gamepad works in the game's menus in every resolution: Steam Deck, 1440p and 4K too
+> - The launcher shows what is new before it updates
+> - Since 0.1.3: skill levels and looks of your Servants stay after Load Deck
+>
+> [All changes](CHANGELOG.md)
+
 > [!IMPORTANT]
 > **There is no game here.** Neither this repository nor the program it builds contains the game's code, files, sound or saves; the only pictures
 > of it are the screenshots on this page. You need your own copy of version **11.51**.
@@ -37,7 +45,7 @@ AppImage: one file, nothing to unpack. Then:
 3. The launcher checks that it is version 11.51 and recompiles it for your PC. That takes some minutes, once.
 4. Press Play, and choose or create your Master.
 
-The launcher updates itself in the same folder: your saves, settings and recompiled game stay. In Settings > Language and more you can
+The launcher updates itself in the same folder, after showing you what is new: your saves, settings and recompiled game stay. In Settings > Language and more you can
 choose Beta to get new things earlier, or Off.
 
 The packages also carry the setup file for [RecompLauncher](https://recomplauncher.com): it asks for your game, recompiles it and

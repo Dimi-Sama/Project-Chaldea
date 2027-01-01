@@ -1,5 +1,5 @@
 //! The launcher's own updates, from a small local server: which version is offered, and what happens to the folder.
-use fgo_launcher::core::update::{Kind, Place, Source, Status, Updater, Version, newest};
+use fgo_launcher::core::update::{Kind, Place, Source, Status, Updater, Version, brief, newest};
 use ring::digest;
 use std::{
     fs,
@@ -17,7 +17,7 @@ fn sum(body: &[u8]) -> String {
 fn release(version: &str, pre: bool, files: &str, kind: Kind, body: &[u8]) -> String {
     let name = kind.file(version);
     format!(
-        r#"{{"tag_name":"v{version}","draft":false,"prerelease":{pre},"assets":[{{"name":"{name}","size":{},"digest":"sha256:{}","browser_download_url":"{files}v{version}/{name}"}}]}}"#,
+        r#"{{"tag_name":"v{version}","draft":false,"body":"- **New things.** More.","prerelease":{pre},"assets":[{{"name":"{name}","size":{},"digest":"sha256:{}","browser_download_url":"{files}v{version}/{name}"}}]}}"#,
         body.len(),
         sum(body)
     )
@@ -41,6 +41,17 @@ fn stable_never_gets_a_beta() {
         assert_eq!(newest(&wrong, "beta", "0.1.0", Kind::Zip, FILES).unwrap(), None);
     }
     assert!(newest("<html>", "stable", "0.1.0", Kind::Zip, FILES).is_err());
+}
+
+#[test]
+fn the_notes_are_short() {
+    let text = "# v9\n\nText.\n\n| a | b |\n\n## Fixed\n- **Skills stay.** They were lost: see\n  the next one.\n- The `menu` opens at once. It took long.\n\n  no point\n- PS5: a thumb\n  that rests\n\n## Known\n- Nothing online";
+    assert_eq!(brief(text), ["Skills stay", "The menu opens at once", "PS5: a thumb that rests"]);
+    assert_eq!(brief(&format!("- {}", "é".repeat(300))), [format!("{}…", "é".repeat(139))]);
+    assert_eq!(brief(&"- x\r\n".repeat(20)).len(), 6);
+    assert!(brief("").is_empty());
+    let own = brief(include_str!("../../../CHANGELOG.md").split("\n## ").nth(1).unwrap());
+    assert!(!own.is_empty(), "the newest version says something");
 }
 
 struct Folder(PathBuf);
@@ -132,6 +143,9 @@ fn run(place: &Place, channel: &str, source: Source) -> Status {
     while matches!(updater.status(), Status::Checking | Status::Downloading(..)) {
         assert!(start.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(10));
+    }
+    if matches!(updater.status(), Status::Ready(_)) {
+        assert_eq!(updater.notes(), ["New things"]);
     }
     updater.status()
 }

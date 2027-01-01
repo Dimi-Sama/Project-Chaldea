@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.4 (2027-01-01)
+
+- **The gamepad works in the game's menus in every resolution.** The gold frame found the buttons at 1920x1080 only: in 1280x720 (Steam
+  Deck), 2560x1440 and 4K it was missing in the Terminal, the maps, Formation, the results and the summoning.
+- **The launcher shows what is new before it updates itself**, and you choose: now or later. You see it from the next version on.
+
 ## 0.1.3 (2027-01-01)
 
 - **Skill levels are no longer lost.** In 0.1.2, each time a deck was loaded, the skills that you had enhanced went back to level 1, and

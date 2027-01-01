@@ -59,8 +59,7 @@ fn settings_are_changed_with_the_keyboard_and_saved_at_once() {
     let mut r = Rig::new("settings");
     r.press(&[Down, Enter]); /* Home -> Settings */
     r.press(&[Right]);
-    let next = if cfg!(windows) { "wqhd" } else { "hdtv720" };
-    assert_eq!(r.setting("", "render_mode").as_deref(), Some(next));
+    assert_eq!(r.setting("", "render_mode").as_deref(), Some("hdtv720"), "the one after automatic");
     r.press(&[Down, Right, Right]); /* upscaling: fsr1, fsr2; the quality row appears below */
     assert_eq!(r.setting("graphics", "upscaler").as_deref(), Some("fsr2"));
     r.press(&[Down, Left]);
@@ -81,6 +80,16 @@ fn every_page_draws_without_a_game() {
         r.app.open(page);
         r.press(&[Down, Down]);
     }
+}
+
+#[test]
+fn a_new_version_is_offered_with_what_is_in_it() {
+    let mut r = Rig::new("update");
+    r.app.offer_update("9.9.9".into(), vec!["One".into(), "A long one that needs more than a line: ".repeat(4)]);
+    r.press(&[Enter]); /* too early: meant for the page */
+    r.press(&[Escape]); /* later */
+    r.press(&[Down, Enter, Right]); /* the page has the keys again: Settings */
+    assert_eq!(r.setting("", "render_mode").as_deref(), Some("hdtv720"));
 }
 
 #[test]

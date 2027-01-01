@@ -306,6 +306,9 @@ pub struct Overlay {
     clicked: bool,
     #[cfg(fgo_ps5)]
     shown: f32,
+    /// Where the finger came down: a thumb that only lies there takes nothing over from the buttons.
+    #[cfg(fgo_ps5)]
+    landed: [f32; 2],
     /// The buttons of the game's menus, for a gamepad.
     focus: Focus,
     ways: Repeat,
@@ -1081,8 +1084,8 @@ impl Overlay {
         let mut game = *pad;
         #[cfg(fgo_ps5)]
         if self.touch_pad(dt) {
-            /* in the menus a button takes over from the finger at once, and the frame is back */
-            let buttons = self.focus.ready() && pressed != 0 && !self.clicked;
+            /* in the menus a button or the stick takes over from the finger at once, and the frame is back */
+            let buttons = self.focus.ready() && (pressed != 0 || pad.direction().is_some()) && !self.clicked;
             if !buttons {
                 self.let_go();
                 self.focus.shown = false;
@@ -1090,6 +1093,7 @@ impl Overlay {
                 return Some(game);
             }
             self.shown = 0.0;
+            self.landed = self.finger.map_or(self.landed, |(_, at)| at);
         }
         if pressed & pad::BACK != 0 && self.edit[Key::TouchToggleBack] != 0 && !self.back_bound {
             self.pointer_mode = !self.pointer_mode;
@@ -1175,17 +1179,25 @@ impl Overlay {
             return false;
         }
         let finger = (t.fingers != 0).then(|| (t.id[0], [f32::from(t.x[0]), f32::from(t.y[0])]));
+        let click = t.click != 0;
         let old = self.touch;
         if let (Some((id, now)), Some((same, before))) = (finger, self.finger)
             && id == same
         {
+            const MEANT: f32 = 120.0;
+            let far = (now[0] - self.landed[0]).hypot(now[1] - self.landed[1]);
+            if self.focus.ready() && self.focus.shown && !click && far < MEANT {
+                self.finger = finger;
+                return false;
+            }
             /* 1920 steps over the pad's width; the speed setting counts here as well */
             let speed = (0.6 + 0.2 * self.edit[Key::TouchSpeed] as f32) / 1920.0;
             let aspect = if self.view.contains(&0) { 16.0 / 9.0 } else { self.view[0] as f32 / self.view[1] as f32 };
             self.touch = [(old[0] + (now[0] - before[0]) * speed).clamp(0.0, 1.0), (old[1] + (now[1] - before[1]) * speed * aspect).clamp(0.0, 1.0)];
+        } else if let Some((_, now)) = finger {
+            self.landed = now;
         }
         self.finger = finger;
-        let click = t.click != 0;
         if self.touch != old || click {
             self.shown = 3.0;
         } else if finger.is_none() {
@@ -1912,6 +1924,8 @@ pub(crate) mod ffi {
             clicked: false,
             #[cfg(fgo_ps5)]
             shown: 0.0,
+            #[cfg(fgo_ps5)]
+            landed: [0.0; 2],
             focus: Focus::default(),
             ways: Repeat::default(),
             ring_of: [0; 2],

@@ -64,7 +64,7 @@ and `user` alone.
 - Tried on **one** console, with firmware 14.00. Nobody has tried another one yet.
 - FSR 2 ends the game, so the menu does not offer it. FSR 4 and DLSS are not there. The game's own anti-aliasing works.
 - 120 pictures per second are not possible.
-- The results after a battle and the summon screens were not tried with the gold frame; the touch pad is the other way.
+- The gold frame is missing in most of the game's menus. This is corrected, and comes with the next PS5 kit. Until then use the touch pad.
 
 ## If it does not start
 

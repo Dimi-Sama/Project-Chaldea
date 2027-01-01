@@ -375,7 +375,8 @@ impl Layer {
             std::cell::RefCell::new((std::env::var_os("FGO_PLACES_LOG").is_some(), 0, Vec::new())));
         LAST.with_borrow_mut(|(on, next, last)| {
             let now = self.host.presents();
-            if !*on || now < *next {
+            /* a battle has nothing of it, and would fill the log */
+            if !*on || now < *next || self.host.mode() == Some([2, 8]) {
                 return;
             }
             *next = now + 30;

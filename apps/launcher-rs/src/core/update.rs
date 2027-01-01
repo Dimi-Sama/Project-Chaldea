@@ -88,6 +88,40 @@ pub struct New {
     pub url: String,
     pub size: u64,
     pub sha256: String,
+    /// What is new, in a few lines.
+    pub notes: Vec<String>,
+}
+/// The first points of a release's text, each as short as it says itself: the bold words that it begins with, else its first
+/// sentence. What comes under "Known" is not news.
+pub fn brief(text: &str) -> Vec<String> {
+    const LINES: usize = 6;
+    const LETTERS: usize = 140;
+    let mut points: Vec<String> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if let Some(title) = line.strip_prefix('#') {
+            if title.trim_start_matches('#').trim().starts_with("Known") {
+                break;
+            }
+            inside = false;
+        } else if let Some(point) = line.strip_prefix("- ") {
+            points.push(point.trim().into());
+            inside = true;
+        } else if inside && line.starts_with("  ") && !line.trim().is_empty() {
+            let point = points.last_mut().expect("inside one");
+            *point = format!("{point} {}", line.trim());
+        } else {
+            inside = false;
+        }
+    }
+    let short = |point: String| {
+        let bold = point.strip_prefix("**").and_then(|p| p.split_once("**")).map(|(bold, _)| bold.to_owned());
+        let text = bold.unwrap_or_else(|| point.split_once(". ").map_or(point.clone(), |(first, _)| first.to_owned()));
+        let text: String = text.replace("**", "").replace('`', "").chars().filter(|c| !c.is_control()).collect();
+        let text = text.trim().trim_end_matches(['.', ':']).trim_end();
+        if text.chars().count() > LETTERS { text.chars().take(LETTERS - 1).chain(['…']).collect() } else { text.to_owned() }
+    };
+    points.into_iter().map(short).filter(|p| !p.is_empty()).take(LINES).collect()
 }
 /// The newest version of the channel in GitHub's list, if it is newer than `own`.
 pub fn newest(list: &str, channel: &str, own: &str, kind: Kind, files: &str) -> io::Result<Option<New>> {
@@ -106,7 +140,8 @@ pub fn newest(list: &str, channel: &str, own: &str, kind: Kind, files: &str) -> 
         let url = a["browser_download_url"].as_str().filter(|u| u.starts_with(files))?;
         let sha256 = a["digest"].as_str()?.strip_prefix("sha256:")?;
         let size = a["size"].as_u64().filter(|n| (1..=MOST).contains(n))?;
-        Some((version, New { version: name.into(), url: url.into(), size, sha256: sha256.into() }))
+        let notes = brief(r["body"].as_str().unwrap_or_default());
+        Some((version, New { version: name.into(), url: url.into(), size, sha256: sha256.into(), notes }))
     };
     Ok(list.as_array().ok_or_else(odd)?.iter().filter_map(offer).max_by_key(|(v, _)| *v).map(|(_, n)| n))
 }
@@ -355,8 +390,12 @@ pub enum Status {
 }
 /// Looks for a new version in the background, and gets it.
 #[derive(Clone, Default)]
-pub struct Updater(Arc<Mutex<Status>>);
+pub struct Updater(Arc<Mutex<Status>>, Arc<Mutex<Vec<String>>>);
 impl Updater {
+    /// What is new in the version that was found.
+    pub fn notes(&self) -> Vec<String> {
+        self.1.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
     pub fn status(&self) -> Status {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -383,6 +422,7 @@ impl Updater {
                 }
                 let list = agent().get(&source.list).call().map_err(net)?.body_mut().read_to_string().map_err(net)?;
                 let Some(new) = newest(&list, &channel, &own, place.kind, &source.files)? else { return Ok(Status::UpToDate) };
+                *me.1.lock().unwrap_or_else(|e| e.into_inner()) = new.notes.clone();
                 place.stage(&new, &|have| {
                     me.set(Status::Downloading(new.version.clone(), have, new.size));
                     wake();

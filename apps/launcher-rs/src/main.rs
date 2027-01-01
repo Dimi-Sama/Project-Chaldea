@@ -6,7 +6,7 @@
 //!   fgo-launcher-rs --prepare [<folder|archive> | --game=<folder|archive>]  makes the game ready without a window (core/hosted.rs)
 //!       with --with-english, --with-fsr, --with-dlss --accept-nvidia-license: downloads these too
 //!   fgo-launcher-rs --play                    plays without a window of ours, until the game ends
-//!   self-test, starts nothing: --screenshot <png> [--page home|settings|masters|install|credits|loading|preparing] [--tab n] [--size WxH]
+//!   self-test, starts nothing: --screenshot <png> [--page home|settings|masters|install|credits|loading|preparing|update] [--tab n] [--size WxH]
 use eframe::egui::{self, ViewportBuilder, ViewportCommand};
 use fgo_launcher::{
     core::{config::{Config, Layout}, english, game, hosted, launch::Stage, update::{self, Place}},
@@ -143,6 +143,10 @@ fn main() -> std::process::ExitCode {
                 Some("install") => app.open(Page::Install),
                 Some("credits") => app.open(Page::Credits),
                 Some("loading") => app.preview_stage = Some(Stage::GameData),
+                Some("update") => {
+                    app.open(Page::Home);
+                    app.offer_update("0.1.4".into(), update::brief(include_str!("../../../CHANGELOG.md").split("\n## ").nth(1).unwrap_or_default()));
+                }
                 Some("preparing") => app.preview_game = Some(game::Status::Compiling(118, 267)),
                 _ => {}
             }

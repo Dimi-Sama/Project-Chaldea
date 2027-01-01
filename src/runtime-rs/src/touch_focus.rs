@@ -734,6 +734,36 @@ mod tests {
         f.step(Asked { back: true, ..REST });
         assert_eq!((0..60).find_map(|_| f.step(REST).filter(|a| matches!(a, Finger::Up(_)))), Some(Finger::Up(from)));
     }
+    /// The loot of a quest and the summoning after it, as the game gave them.
+    #[test]
+    fn the_results_go_on_with_the_button() {
+        let whole = || vec![place(Kind::Report, 0, [0, 0, 1920, 1080], 26, ""), place(Kind::Named, 0, [0, 0, 1920, 1080], 4, "")];
+        let mut f = Focus::default();
+        f.see(Some(&whole()));
+        assert_eq!(f.step(PRESS), None);
+        f.step(REST);
+        assert_eq!(f.step(PRESS), Some(Finger::Down([960.0, 540.0])));
+        f.step(REST);
+        let mut loot = whole();
+        loot.extend([
+            place(Kind::Named, 0, [1356, 185, 1528, 241], 1, ""),
+            place(Kind::Named, 0, [1665, 764, 1837, 820], 3, ""),
+            place(Kind::Named, 0, [1665, 709, 1837, 765], 2, ""),
+            place(Kind::Named, 0, [1538, 960, 1846, 1060], 0, ""),
+        ]);
+        f.see(Some(&loot));
+        assert_eq!(at(&f), [1692.0, 1010.0]);
+        assert_eq!(f.step(PRESS), Some(Finger::Down([1692.0, 1010.0])));
+        f.step(REST);
+        f.see(Some(&[
+            place(Kind::Button, 6, [1841, 1009, 1921, 1073], 29, ""),
+            place(Kind::Report, 0, [0, 0, 1920, 1080], 30, ""),
+            place(Kind::Named, 0, [160, 101, 324, 151], 187, ""),
+            place(Kind::Named, 0, [-1, 90, 169, 160], 166, ""),
+            place(Kind::Named, 0, [744, 664, 1176, 836], 146, ""),
+        ]));
+        assert_eq!(at(&f), [960.0, 750.0]);
+    }
     #[test]
     fn the_stick_moves_the_list() {
         let mut f = Focus::default();
