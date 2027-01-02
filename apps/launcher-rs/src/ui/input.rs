@@ -14,6 +14,22 @@ pub enum Act {
     NextTab,
 }
 
+/// Pure keyboard-to-action mapping shared with tests (matches in-game overlay Tab / Shift+Tab).
+pub fn key_action(key: Key, shift: bool) -> Option<Act> {
+    match key {
+        Key::ArrowUp => Some(Act::Up),
+        Key::ArrowDown => Some(Act::Down),
+        Key::ArrowLeft => Some(Act::Left),
+        Key::ArrowRight => Some(Act::Right),
+        Key::Enter | Key::Space => Some(Act::Accept),
+        Key::Escape => Some(Act::Back),
+        Key::PageUp => Some(Act::PrevTab),
+        Key::PageDown => Some(Act::NextTab),
+        Key::Tab => Some(if shift { Act::PrevTab } else { Act::NextTab }),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct Pad {
     gilrs: Option<gilrs::Gilrs>,
@@ -38,21 +54,24 @@ impl Pad {
 
     pub fn actions(&mut self, ctx: &Context) -> Vec<Act> {
         let mut out: Vec<Act> = ctx.input(|i| {
-            [
-                (Key::ArrowUp, Act::Up),
-                (Key::ArrowDown, Act::Down),
-                (Key::ArrowLeft, Act::Left),
-                (Key::ArrowRight, Act::Right),
-                (Key::Enter, Act::Accept),
-                (Key::Space, Act::Accept),
-                (Key::Escape, Act::Back),
-                (Key::PageUp, Act::PrevTab),
-                (Key::PageDown, Act::NextTab),
-            ]
-            .into_iter()
-            .filter(|(k, _)| i.key_pressed(*k))
-            .map(|(_, a)| a)
-            .collect()
+            const KEYS: [Key; 10] = [
+                Key::ArrowUp,
+                Key::ArrowDown,
+                Key::ArrowLeft,
+                Key::ArrowRight,
+                Key::Enter,
+                Key::Space,
+                Key::Escape,
+                Key::PageUp,
+                Key::PageDown,
+                Key::Tab,
+            ];
+            let tab_shift = i.modifiers.shift
+                || i.events.iter().any(|e| matches!(e, eframe::egui::Event::Key { key: Key::Tab, pressed: true, repeat: false, modifiers, .. } if modifiers.shift));
+            KEYS.into_iter()
+                .filter(|&k| i.key_pressed(k))
+                .filter_map(|k| key_action(k, if k == Key::Tab { tab_shift } else { i.modifiers.shift }))
+                .collect()
         });
         if !out.is_empty() || ctx.input(|i| i.pointer.any_pressed()) {
             self.active = false;
@@ -107,5 +126,22 @@ impl Pad {
             (None, _) => self.held = None,
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_and_shift_tab_switch_tabs() {
+        assert_eq!(key_action(Key::Tab, false), Some(Act::NextTab));
+        assert_eq!(key_action(Key::Tab, true), Some(Act::PrevTab));
+        assert_eq!(key_action(Key::PageDown, false), Some(Act::NextTab));
+        assert_eq!(key_action(Key::PageUp, false), Some(Act::PrevTab));
+        assert_eq!(key_action(Key::Enter, false), Some(Act::Accept));
+        assert_eq!(key_action(Key::Space, false), Some(Act::Accept));
+        assert_eq!(key_action(Key::Escape, false), Some(Act::Back));
+        assert_eq!(key_action(Key::A, false), None);
     }
 }

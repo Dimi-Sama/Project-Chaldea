@@ -26,8 +26,10 @@
 #define SLOT_STORE "master"       /* durable namespace of a slot and of its backups */
 #define SESSION_STORE "cabinet"   /* durable namespace of a developer session (experiments/real-boot/whole_main.c) */
 enum { BLOB_MAX = 65536, NAME_MAX_BYTES = 256 };
-static const char *const KEYS[] = { FGO_LOCAL_MASTER_KEY, "profile.local", FGO_LOCAL_ISSUE_KEY, FGO_LOCAL_SORTIE_KEY, FGO_LOCAL_QUEST_KEY, FGO_LOCAL_PLAY_KEY, "growth.local", "cards.local", "presents.local" };
+static const char *const KEYS[] = { FGO_LOCAL_MASTER_KEY, "profile.local", FGO_LOCAL_ISSUE_KEY, FGO_LOCAL_SORTIE_KEY, FGO_LOCAL_QUEST_KEY, FGO_LOCAL_PLAY_KEY, "growth.local", "cards.local", "presents.local", "chapter.local" };
 enum { KEY_COUNT = sizeof KEYS / sizeof *KEYS };
+static const uint64_t FNV_OFFSET = UINT64_C(0xcbf29ce484222325);
+static const uint64_t FNV_PRIME = UINT64_C(0x00000100000001b3);
 
 /* ---- names ---- */
 static int charset(const char *s, size_t limit) {
@@ -173,11 +175,24 @@ fgo_status fgo_profile_storage_open(const char *profile_dir, fgo_profile_storage
 }
 
 /* What a store holds, judged by the owned codecs only. */
-typedef struct { fgo_profile_state state; fgo_local_master master; fgo_local_issue issue; char problem[128]; } contents;
+typedef struct { fgo_profile_state state; fgo_local_master master; fgo_local_issue issue; uint32_t present; uint64_t total_bytes, hash; char problem[128]; } contents;
 static void damaged(contents *c, const char *why) { c->state = FGO_PROFILE_DAMAGED; snprintf(c->problem, sizeof c->problem, "%s", why); }
+static void fnv1a_bytes(uint64_t *h, const uint8_t *p, uint64_t n) {
+    for (uint64_t i = 0; i < n; ++i) { *h ^= p[i]; *h *= FNV_PRIME; }
+}
+static void digest_record(contents *c, unsigned k, const uint8_t *data, uint64_t n) {
+    uint8_t idx = (uint8_t)k, len[8];
+    for (unsigned i = 0; i < 8; ++i) len[i] = (uint8_t)(n >> (i * 8));
+    c->present |= UINT32_C(1) << k;
+    c->total_bytes += n;
+    fnv1a_bytes(&c->hash, &idx, 1);
+    fnv1a_bytes(&c->hash, len, 8);
+    fnv1a_bytes(&c->hash, data, n);
+}
 static void examine(const fgo_arcade_storage *s, contents *c) {
     uint8_t raw[BLOB_MAX]; uint64_t bytes = 0; fgo_status st;
     memset(c, 0, sizeof *c);
+    c->hash = FNV_OFFSET;
     st = fgo_local_master_load(s, &c->master);
     if (st == FGO_UNAVAILABLE) c->state = FGO_PROFILE_EMPTY;
     else if (st != FGO_OK) { damaged(c, "the Master record does not verify"); return; }
@@ -188,27 +203,56 @@ static void examine(const fgo_arcade_storage *s, contents *c) {
     for (unsigned i = 0; i < c->issue.count; ++i)
         if (fgo_local_issue_count(&c->issue, &c->issue.cards[i]) > fgo_local_master_owned(&c->master, &c->issue.cards[i])) {
             damaged(c, "the issue ledger names a card the Master does not own"); return; }
+    for (unsigned k = 0; k < KEY_COUNT; ++k) {
+        bytes = 0;
+        st = s->read(s->user, KEYS[k], raw, sizeof raw, &bytes);
+        if (st == FGO_OK) digest_record(c, k, raw, bytes);
+        else if (st != FGO_UNAVAILABLE) { damaged(c, "a local record does not verify"); return; }
+    }
 }
-/* Copies every record `from` holds into `to` and reads it back. A record `from` lacks is left alone in `to`, except the
-   issue ledger, which is emptied when `to` has one (it belongs to the Master being replaced). */
+/* Copies every record `from` holds into `to` and reads it back. Keys `from` lacks are left to the caller
+   (fgo_profile_restore removes stale generation files after taking the safety backup). */
 static fgo_status copy_records(const fgo_arcade_storage *from, const fgo_arcade_storage *to) {
     for (unsigned k = 0; k < KEY_COUNT; ++k) {
         uint8_t a[BLOB_MAX], b[BLOB_MAX]; uint64_t na = 0, nb = 0; fgo_status st = from->read(from->user, KEYS[k], a, sizeof a, &na);
-        if (st == FGO_UNAVAILABLE) {
-            fgo_local_issue none; if (strcmp(KEYS[k], FGO_LOCAL_ISSUE_KEY)) continue;
-            st = to->read(to->user, KEYS[k], b, sizeof b, &nb);
-            if (st == FGO_UNAVAILABLE) continue;
-            memset(&none, 0, sizeof none);
-            if (fgo_local_issue_encode(&none, a, sizeof a, &na) != FGO_OK) return FGO_INVALID;
-        } else if (st != FGO_OK) return st;
+        if (st == FGO_UNAVAILABLE) continue;
+        if (st != FGO_OK) return st;
         if ((st = to->write(to->user, KEYS[k], a, na)) != FGO_OK) return st;
         if ((st = to->read(to->user, KEYS[k], b, sizeof b, &nb)) != FGO_OK) return st == FGO_UNAVAILABLE ? FGO_IO_ERROR : st;
         if (na != nb || memcmp(a, b, (size_t)na)) return FGO_IO_ERROR;
     }
     return FGO_OK;
 }
+static fgo_status remove_file_if_present(const char *path) {
+#ifdef _WIN32
+    wchar_t wide[FGO_PROFILE_PATH_BYTES];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, FGO_PROFILE_PATH_BYTES)) return FGO_INVALID;
+    if (DeleteFileW(wide)) return FGO_OK;
+    { DWORD e = GetLastError();
+      if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) return FGO_OK;
+      fgo_host_io_error_record("remove-stale-blob", path, FGO_IO_ERROR, (uint32_t)e);
+      return FGO_IO_ERROR; }
+#else
+    if (!unlink(path)) return FGO_OK;
+    { int e = errno;
+      if (e == ENOENT) return FGO_OK;
+      fgo_host_io_error_record("remove-stale-blob", path, FGO_IO_ERROR, (uint32_t)e);
+      return FGO_IO_ERROR; }
+#endif
+}
+static fgo_status remove_key(const char *base, const char *space, const char *key) {
+    for (unsigned index = 0; index < 2; ++index) {
+        char rel[FGO_ARCADE_DURABLE_PATH_BYTES], path[FGO_PROFILE_PATH_BYTES]; fgo_status st;
+        int n = snprintf(rel, sizeof rel, "arcade/%s/blob.%s.%u.fgs", space, key, index);
+        if (n <= 0 || (size_t)n >= sizeof rel) return FGO_INVALID;
+        if ((st = join(base, rel, path)) != FGO_OK) return st;
+        if ((st = remove_file_if_present(path)) != FGO_OK) return st;
+    }
+    return FGO_OK;
+}
 static int same_contents(const contents *a, const contents *b) {
-    return a->state == b->state && !memcmp(&a->master, &b->master, sizeof a->master) && !memcmp(&a->issue, &b->issue, sizeof a->issue);
+    return a->state == b->state && !memcmp(&a->master, &b->master, sizeof a->master) && !memcmp(&a->issue, &b->issue, sizeof a->issue) &&
+           a->present == b->present && a->total_bytes == b->total_bytes && a->hash == b->hash;
 }
 
 /* ---- lock ---- */
@@ -503,6 +547,10 @@ fgo_status fgo_profile_restore(const char *root, const char *id, const char *bac
         else if (current.state != FGO_PROFILE_EMPTY) st = backup_locked(dir, "prerestore", now_unix, 0, safety_out);
     }
     if (st == FGO_OK) st = copy_records(&fs, &ls);
+    if (st == FGO_OK) {
+        for (unsigned k = 0; k < KEY_COUNT && st == FGO_OK; ++k)
+            if (!(wanted.present & (UINT32_C(1) << k))) st = remove_key(live->base, SLOT_STORE, KEYS[k]);
+    }
     if (st == FGO_OK) { examine(&ls, &after); if (!same_contents(&wanted, &after)) st = FGO_IO_ERROR; }
     fgo_profile_storage_close(live); fgo_profile_storage_close(from);
     fgo_profile_lock_release(lock);

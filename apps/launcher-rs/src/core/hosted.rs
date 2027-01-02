@@ -5,8 +5,9 @@ use super::{
     config::{self, Config, Layout},
     english,
     game::{self, Problem, Status},
-    launch::{Outcome, Session, StartError},
+    launch::{self, Ended, Outcome, Session, StartError},
     settings::Settings,
+    update,
     upscalers::{self, Kind},
 };
 use std::{
@@ -159,8 +160,279 @@ fn try_prepare(source: Option<&Path>, layout: &Layout, say: &(dyn Fn(String) + S
     Ok(!ready || archive)
 }
 
+const MAX_STDERR_LINES: usize = 20;
+const MAX_STDERR_BYTES: usize = 4096;
+const MAX_REPORT_LINES: usize = 40;
+const MAX_REPORT_BYTES: usize = 6144;
+
+fn env_homes() -> Vec<String> {
+    ["HOME", "USERPROFILE"].into_iter().filter_map(|n| std::env::var(n).ok()).filter(|v| !v.is_empty()).collect()
+}
+
+fn os_label() -> String {
+    let mut os = format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH);
+    if cfg!(target_os = "linux")
+        && fs::read_to_string("/etc/os-release").is_ok_and(|t| t.to_ascii_lowercase().contains("steamos"))
+    {
+        os.push_str(" (SteamOS)");
+    }
+    os
+}
+
+fn latest_session_dir(sessions: &Path) -> Option<PathBuf> {
+    let mut dirs: Vec<_> = fs::read_dir(sessions)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let p = e.path();
+            let name = e.file_name().into_string().ok()?;
+            (p.is_dir() && name.starts_with("portable-play-")).then_some((name, p))
+        })
+        .collect();
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    dirs.pop().map(|(_, p)| p)
+}
+
+fn diagnostic_highlights(raw: &str, homes: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut last_startup: Option<String> = None;
+    let mut stack_lines = 0usize;
+    for line in raw.lines() {
+        let clean: String = line.trim_end_matches('\r').chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        let trimmed = clean.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.contains("portable.startup") {
+            last_startup = Some(redact_home_with(trimmed, homes));
+            continue;
+        }
+        let is_stack = trimmed.starts_with('#') && trimmed.chars().nth(1).is_some_and(|c| c.is_ascii_digit());
+        if is_stack {
+            if stack_lines < 20 {
+                out.push(redact_home_with(&clean, homes));
+                stack_lines += 1;
+            }
+            continue;
+        }
+        let wanted = [
+            "Vulkan device",
+            "Vulkan driver:",
+            "Vulkan swapchain",
+            "overlay/capture hook libraries",
+            "host fault",
+            "host exception",
+        ];
+        if wanted.iter().any(|needle| clean.contains(needle)) && out.len() < 40 {
+            out.push(redact_home_with(trimmed, homes));
+        }
+    }
+    if let Some(startup) = last_startup {
+        out.push(startup);
+    }
+    out
+}
+
+/// Replaces occurrences of `homes` (and their `/` / `\` variants) with `~` so pasted reports do not expose usernames.
+fn redact_home_with(text: &str, homes: &[&str]) -> String {
+    let mut forms: Vec<String> = Vec::new();
+    for h in homes {
+        let trimmed = h.trim_end_matches(['/', '\\']);
+        if trimmed.len() <= 3 {
+            continue;
+        }
+        for variant in [trimmed.to_owned(), trimmed.replace('\\', "/"), trimmed.replace('/', "\\")] {
+            if !forms.contains(&variant) {
+                forms.push(variant);
+            }
+        }
+    }
+    forms.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    if forms.is_empty() {
+        return text.to_owned();
+    }
+    let matches_at = |haystack: &str, needle: &str| -> Option<usize> {
+        let bytes = haystack.as_bytes();
+        let nbytes = needle.as_bytes();
+        if bytes.len() < nbytes.len() {
+            return None;
+        }
+        let prefix = &bytes[..nbytes.len()];
+        let same = if cfg!(windows) { prefix.eq_ignore_ascii_case(nbytes) } else { prefix == nbytes };
+        if !same {
+            return None;
+        }
+        let after = haystack[nbytes.len()..].chars().next();
+        let boundary = after.is_none_or(|c| matches!(c, '/' | '\\' | '"' | '\'' | ':' | ',' | ';' | ')' | ']' | '}') || c.is_whitespace());
+        boundary.then_some(nbytes.len())
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(len) = forms.iter().find_map(|f| matches_at(rest, f)) {
+            out.push('~');
+            rest = &rest[len..];
+        } else {
+            let ch = rest.chars().next().unwrap();
+            out.push(ch);
+            rest = &rest[ch.len_utf8()..];
+        }
+    }
+    out
+}
+
+/// Replaces `HOME` and `USERPROFILE` paths in `text` with `~`.
+pub fn redact_home(text: &str) -> String {
+    let vars: Vec<String> = ["HOME", "USERPROFILE"].into_iter().filter_map(|n| std::env::var(n).ok()).filter(|v| !v.is_empty()).collect();
+    let refs: Vec<&str> = vars.iter().map(String::as_str).collect();
+    redact_home_with(text, &refs)
+}
+
+fn format_tail(text: &str, homes: &[&str]) -> String {
+    format_tail_limited(text, homes, MAX_STDERR_LINES, MAX_STDERR_BYTES)
+}
+
+fn format_tail_limited(text: &str, homes: &[&str], max_lines: usize, max_bytes: usize) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>())
+        .map(|l| redact_home_with(&l, homes))
+        .collect();
+    let recent = &lines[lines.len().saturating_sub(max_lines)..];
+    let mut kept: Vec<&str> = Vec::new();
+    let mut used = 0usize;
+    for line in recent.iter().rev() {
+        let sep = usize::from(!kept.is_empty());
+        if used + sep + line.len() > max_bytes {
+            if kept.is_empty() {
+                let budget = max_bytes.saturating_sub(3);
+                let mut start = line.len().saturating_sub(budget);
+                while !line.is_char_boundary(start) {
+                    start += 1;
+                }
+                return format!("...{}", &line[start..]);
+            }
+            break;
+        }
+        used += sep + line.len();
+        kept.push(line);
+    }
+    kept.reverse();
+    kept.join("\n")
+}
+
+/// The message printed by `--play` when the game ended with a problem, safe to paste publicly.
+pub fn failure_report(end: &Ended) -> String {
+    let vars = env_homes();
+    let refs: Vec<&str> = vars.iter().map(String::as_str).collect();
+    failure_report_with(end, &refs)
+}
+
+fn failure_report_with(end: &Ended, homes: &[&str]) -> String {
+    let what = match end.outcome {
+        Outcome::Clean => "The game ended normally.",
+        Outcome::ExitFault => "The game closed unexpectedly without naming a failed step.",
+        Outcome::Stopped => "The game stopped at a problem it reported.",
+        Outcome::StartFailed => "The game failed to start.",
+        Outcome::Crashed => "The game crashed.",
+        Outcome::SlotInUse => "This Master slot is already open in another window.",
+    };
+    let ver = update::VERSION.unwrap_or("dev");
+    let mut out = format!(
+        "{what} (version {ver}, {}, exit code {})\nSession folder: {}",
+        os_label(),
+        end.exit_code,
+        redact_home_with(&config::slashes(&end.session), homes)
+    );
+    if end.outcome == Outcome::Stopped && !end.detail.is_empty() {
+        out.push_str(&format!("\nFailed step: {}", redact_home_with(&end.detail, homes)));
+    }
+    let raw = launch::tail_of(&end.session.join("stderr.txt"), 65536);
+    let mut tail = format_tail(&raw, homes);
+    if tail.is_empty() && end.outcome != Outcome::Stopped && !end.detail.is_empty() {
+        tail = format_tail(&end.detail, homes);
+    }
+    if !tail.is_empty() {
+        out.push_str("\nLast lines of stderr.txt:\n");
+        out.push_str(&tail);
+    }
+    out
+}
+
+/// Builds a redacted, paste-ready bug report from the current settings and latest session.
+pub fn bug_report(cfg: &Config, set: &Settings, last: Option<&Ended>) -> String {
+    let vars = env_homes();
+    let refs: Vec<&str> = vars.iter().map(String::as_str).collect();
+    bug_report_with(cfg, set, last, &refs)
+}
+
+fn bug_report_with(cfg: &Config, set: &Settings, last: Option<&Ended>, homes: &[&str]) -> String {
+    let ver = update::VERSION.unwrap_or("dev");
+    let mut out = format!("Project Chaldea bug report\nVersion: {ver}\nSystem: {}", os_label());
+    if hosted() {
+        out.push_str("\nLauncher: RecompLauncher");
+    }
+    let res = if cfg.render_mode.is_empty() { "auto" } else { cfg.render_mode.as_str() };
+    let lang = if cfg.language.is_empty() { "ja" } else { cfg.language.as_str() };
+    let pad = if cfg.gamepad.is_empty() { "auto" } else { cfg.gamepad.as_str() };
+    out.push_str(&format!(
+        "\nSettings: res={res} upscaler={} quality={} fps={} vsync={} display={} gpu={} lang={lang} gamepad={pad} sound={} vol={}",
+        set.upscaler, set.quality, set.target_fps, set.vsync, set.display, set.gpu, set.sound, set.volume
+    ));
+    let saved_last = if last.is_none() { launch::last(cfg) } else { None };
+    let ended = last.or(saved_last.as_ref());
+    let session_dir = ended.map(|e| e.session.clone()).or_else(|| latest_session_dir(Path::new(&cfg.sessions)));
+    if let Some(e) = ended {
+        out.push_str(&format!("\nOutcome: {:?} (exit code {})", e.outcome, e.exit_code));
+        if e.outcome == Outcome::Stopped && !e.detail.is_empty() {
+            out.push_str(&format!("\nFailed step: {}", e.detail));
+        }
+    }
+    if let Some(dir) = &session_dir {
+        out.push_str(&format!("\nSession folder: {}", config::slashes(dir)));
+        if let Some(boot) = fs::read(dir.join("state/whole-boot.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
+            let sym = boot.get("failureSymbol").and_then(|v| v.as_str()).unwrap_or("");
+            let why = boot.get("failureReason").and_then(|v| v.as_str()).unwrap_or("");
+            if !sym.is_empty() || !why.is_empty() {
+                out.push_str(&format!("\nBoot report: symbol={sym} reason={why}"));
+            }
+        }
+        let raw = launch::tail_of(&dir.join("stderr.txt"), 65536);
+        let highlights = diagnostic_highlights(&raw, homes);
+        if !highlights.is_empty() {
+            out.push_str("\nHighlights:\n");
+            out.push_str(&highlights.join("\n"));
+        }
+        let mut tail = format_tail_limited(&raw, homes, MAX_REPORT_LINES, MAX_REPORT_BYTES);
+        if tail.is_empty() && let Some(e) = ended && !e.detail.is_empty() {
+            tail = format_tail_limited(&e.detail, homes, MAX_REPORT_LINES, MAX_REPORT_BYTES);
+        }
+        if !tail.is_empty() {
+            out.push_str("\nLast lines of stderr.txt:\n");
+            out.push_str(&tail);
+        } else {
+            out.push_str("\n(stderr.txt not found or empty)");
+        }
+    } else {
+        out.push_str("\nSession folder: (none found)");
+    }
+    redact_home_with(&out, homes)
+}
+
+/// Builds a redacted bug report and writes it to `<sessions>/bug-report.txt`.
+pub fn save_bug_report(cfg: &Config, set: &Settings, last: Option<&Ended>) -> Result<(String, PathBuf), String> {
+    let report = bug_report(cfg, set, last);
+    let dir = Path::new(&cfg.sessions);
+    fs::create_dir_all(dir).map_err(|e| format!("Could not create sessions folder: {e}"))?;
+    let path = dir.join("bug-report.txt");
+    fs::write(&path, &report).map_err(|e| format!("Could not write bug-report.txt: {e}"))?;
+    Ok((report, path))
+}
+
 /// Plays, and waits for the end. The error is for the player.
-pub fn play(layout: &Layout) -> Result<Outcome, String> {
+pub fn play(layout: &Layout) -> Result<Ended, String> {
     let (cfg, set) = Config::load(layout).and_then(|c| Ok((c, Settings::load(&layout.settings())?))).map_err(|e| format!("The settings cannot be read: {e}"))?;
     if !cfg.game_found() {
         return Err("The game is not there any more. Set it up again with your copy.".into());
@@ -180,8 +452,85 @@ pub fn play(layout: &Layout) -> Result<Outcome, String> {
     })?;
     loop {
         if let Some(ended) = session.poll() {
-            return Ok(ended.outcome);
+            return Ok(ended.clone());
         }
         std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_paths_are_redacted_and_tail_is_bounded() {
+        assert_eq!(redact_home_with("/home/deck/games and /home/deck-other/other", &["/home/deck"]), "~/games and /home/deck-other/other");
+        let win_in = r"failed at C:\Users\Public\fgo and C:/Users/Public/log";
+        let win_out = redact_home_with(win_in, &[r"C:\Users\Public"]);
+        assert_eq!(win_out, r"failed at ~\fgo and ~/log");
+        let huge = (0..10).map(|i| format!("line-{i}: {}", "x".repeat(1000))).collect::<Vec<_>>().join("\n");
+        let tail = format_tail(&huge, &[]);
+        assert!(tail.len() <= MAX_STDERR_BYTES, "len={}", tail.len());
+        assert!(tail.ends_with(&"x".repeat(1000)));
+        assert!(!tail.contains("line-0:"));
+        let one_huge = format!("start-{}", "y".repeat(6000));
+        let single = format_tail(&one_huge, &[]);
+        assert!(single.len() <= MAX_STDERR_BYTES && single.starts_with("..."));
+    }
+
+    #[test]
+    fn bug_report_includes_highlights_redacts_home_and_writes_file() {
+        let root = std::env::temp_dir().join(format!("fgo bug report {}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let sessions = root.join("sessions");
+        let sess = sessions.join("portable-play-20270102-120000");
+        fs::create_dir_all(sess.join("state")).unwrap();
+        let home = root.join("Users/TestUser");
+        let home_str = home.to_string_lossy().into_owned();
+        fs::write(
+            sess.join("state/whole-boot.json"),
+            r#"{"failureSymbol":"MSVCP140!write","failureReason":"access violation"}"#,
+        )
+        .unwrap();
+        let mut lines = vec![
+            format!("PC front end: Master slots in \"{home_str}/profiles\""),
+            "[0] overlay/capture hook libraries in this process: graphics-hook64.dll".into(),
+            "[0] Vulkan device 0: NVIDIA GeForce RTX 4070".into(),
+            "[0] Vulkan driver: NVIDIA 621.47".into(),
+            "[0] Vulkan swapchain 2560x1440, 3 images".into(),
+            "portable.startup stage=runtime-start status=0 before_guest=1".into(),
+            "portable.startup stage=guest-enter status=0 before_guest=1".into(),
+            "host fault at ?+0x1234".into(),
+            "  #0 ?+0x1234".into(),
+            "  #1 MSVCP140.dll+0xb339".into(),
+            "  host exception c0000005 reading 0x42".into(),
+        ];
+        for i in 0..50 {
+            lines.push(format!("tail-{i:02}: path={home_str}/file-{i}"));
+        }
+        fs::write(sess.join("stderr.txt"), lines.join("\n")).unwrap();
+        let cfg = Config { sessions: config::slashes(&sessions), render_mode: "wqhd".into(), language: "en".into(), ..Default::default() };
+        let set = Settings::default();
+        let ended = Ended { outcome: Outcome::Crashed, exit_code: -1, session: sess.clone(), detail: "boom".into() };
+        let report = bug_report_with(&cfg, &set, Some(&ended), &[&home_str]);
+        assert!(report.contains("Project Chaldea bug report"), "{report}");
+        assert!(report.contains("Settings: res=wqhd"), "{report}");
+        assert!(report.contains("Outcome: Crashed (exit code -1)"), "{report}");
+        assert!(report.contains("Boot report: symbol=MSVCP140!write reason=access violation"), "{report}");
+        assert!(report.contains("graphics-hook64.dll"), "{report}");
+        assert!(report.contains("Vulkan driver: NVIDIA 621.47"), "{report}");
+        assert!(report.contains("stage=guest-enter"), "{report}");
+        assert!(!report.contains("stage=runtime-start"), "only last startup line expected:\n{report}");
+        assert!(report.contains("host fault at ?+0x1234"), "{report}");
+        assert!(report.contains("  #1 MSVCP140.dll+0xb339"), "{report}");
+        assert!(report.contains("tail-49:"), "{report}");
+        assert!(!report.contains("tail-00:"), "tail should be capped at 40 lines:\n{report}");
+        assert!(!report.contains(&home_str), "home path leaked:\n{report}");
+        assert!(!report.contains(&home_str.replace('\\', "/")), "home path (/) leaked:\n{report}");
+
+        let (_, written) = save_bug_report(&cfg, &set, Some(&ended)).unwrap();
+        assert_eq!(written, sessions.join("bug-report.txt"));
+        assert!(written.is_file());
+        let _ = fs::remove_dir_all(&root);
     }
 }

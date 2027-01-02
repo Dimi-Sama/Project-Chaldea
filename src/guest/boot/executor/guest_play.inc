@@ -219,7 +219,8 @@ static unsigned play_start_answer_list(cpu_t *s,u64 smgr,const char *what,const 
                             {"tlf_banner_setting_list",0xe822c0,0xadd630,0x60c480,0x60,0x518,true}};
     const L *l=nullptr;for(auto &x:lists)if(!strcmp(x.name,what))l=&x;
     if(!l||!text)return 0;
-    const u64 len=strlen(text);if(!len||len>0xc000)return 0;
+    const u64 len=strlen(text);if(!len)return 0;
+    if(len>0x60000){play_log("portable.event.answer %s: %llu byte(s) of JSON exceeds MOST_TEXT (393216); list dropped",what,(unsigned long long)len);return 0;}
     const u64 sp=R64(RSP);const u64 base=(sp-0x400-len-0x80)&~0xfULL;const u64 json=base,tmp=base+0x20,txt=base+0x80;
     for(unsigned k=0;k<0x80;++k)M8(base+k)=0;
     for(u64 k=0;k<len;++k)M8(txt+k)=(u8)text[k];
@@ -291,7 +292,7 @@ static void play_event_archive_answer(cpu_t *s,u64 smgr){
     for(uint32_t i=0;i<archive.count&&o<500;++i)o+=snprintf(line+o,sizeof line-o," %d(id %d, %u quests)",archive.events[i].singularity_id,archive.events[i].event_id,archive.quest_count[i]);
     play_log("portable.event.archive %zu event descriptor(s) in the game's table, %zu shipped quest(s); held: %u event(s):%s",descriptors.size(),quests.size(),archive.count,o?line:" none");
     if(!archive.count)return;
-    static char text[0xc000];
+    static char text[0x60000];
     if(fgo_event_open_rows_json(&archive,text,sizeof text))play_start_answer_list(s,smgr,"tlf_open_setting_list",text);
     if(fgo_event_force_rows_json(&archive,quests.data(),(uint32_t)quests.size(),text,sizeof text))play_start_answer_list(s,smgr,"quest_force_setting_list",text);
     else play_log("portable.event.archive quest schedule rows do not fit: quests stay as the client's own dates");
@@ -504,7 +505,7 @@ static void play_result_capture(cpu_t *s){
     if(ret<0xb13cc0||ret>=0xb13cc0+0x178)return;                           /* only the battle result's own pre-send */
     const u64 c=R64(RDX),first=M64(c+0x200),end=M64(c+0x208);const u32 pass=P->host.pass();
     P->result_captured=false;P->result_count=0;
-    if(!first||end<first||(end-first)%0xd0||(end-first)/0xd0>32){play_log("portable.battle_result.capture quest_progress_list not readable (%llx..%llx): nothing captured; pass=%u",(unsigned long long)first,(unsigned long long)end,pass);return;}
+    if((!first&&end)||end<first||(end-first)%0xd0||(end-first)/0xd0>32){play_log("portable.battle_result.capture quest_progress_list not readable (%llx..%llx): nothing captured; pass=%u",(unsigned long long)first,(unsigned long long)end,pass);return;}
     const unsigned n=(unsigned)((end-first)/0xd0);
     for(unsigned i=0;i<n;++i){
         const u64 e=first+0xd0ull*i;fgo_quest_record &r=P->result_records[i];memset(&r,0,sizeof r);
@@ -550,7 +551,7 @@ static unsigned play_quest_answer_records(cpu_t *s,u64 mgr){
     if(ld!=FGO_OK){play_log("portable.quest_progress.store unreadable (status %u): answered without results",(u32)ld);return 0;}
     const int32_t singularity=(int32_t)M32(mgr+0x9c);
     const u32 n=fgo_local_quest_of(&q,singularity,rows,FGO_LOCAL_QUEST_MAX);if(!n)return 0;
-    const u32 len=fgo_local_quest_json(rows,n,text,sizeof text);if(!len||len>0x10000){play_log("portable.quest_progress.store text of %u byte(s) does not fit the scratch area: answered without results",len);return 0;}
+    const u32 len=fgo_local_quest_json(rows,n,text,sizeof text);if(!len||len>0x60000){play_log("portable.quest_progress.store text of %u byte(s) does not fit the scratch area: answered without results",len);return 0;}
     const u64 sp=R64(RSP);const u64 base=(sp-0x400-len-0x40)&~0xfULL;const u64 json=base,vec=base+0x10,txt=base+0x30;
     for(unsigned k=0;k<0x30;++k)M8(base+k)=0;
     for(u32 k=0;k<len;++k)M8(txt+k)=(u8)text[k];

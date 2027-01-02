@@ -7,9 +7,10 @@ unchanged.
 
 * **F1** on the keyboard, or **Start** (Menu ☰ / Options) on a gamepad. **F2** cycles the FPS counter
   (off → compact → advanced) without opening the menu.
-* **F3**, or **Start** then **A**: the cards of your deck, with their pictures. **A / Enter** takes a card or leaves it out, **LB / RB** or
-  **Tab** filter, **Y / N** leaves the choice to the game (Mash and the newest cards), **X / C** clears it, **B / Escape** is done. A finger
-  or the mouse works too. The machine reads at most 30 cards; the choice is saved with the Master, and
+* **F3**, or **Start** then **A**: the cards of your deck, with their pictures. **A / Enter** takes a card or leaves it out, **LT / RT** or
+  **Home / End** page, **LB / RB** or **Tab** filter, **Y / N** leaves the choice to the game (Mash and the newest cards), **X / C** clears it, **B / Escape** is done. A finger
+  or the mouse works too. On owned cards, the detail pane shows your copy count (`Owned: xN`); pressing **G** or **+ Copy** warns once and then adds another copy of the card (for NP2–NP5 Servants or MLB Craft Essences) to your Master (and into the deck if there are fewer than 30 cards). Two extra tabs, **+ Servants** and **+ Craft Essences**, show cards you have not summoned yet: the first press
+  warns you, and the second adds the card to your Master for good (and into the deck if there are fewer than 30 cards). On those two tabs, **F** or **Base only** / **All prints** toggles showing only base prints (Ascension 0, non-foil). The machine reads at most 30 cards; the choice is saved with the Master, and
   when you close the screen Load Deck is pressed for you (press it yourself when a window of the game was in the way).
 * In the menu: **D-pad / left stick** or **arrow keys** move and change, **A / Enter** change or press a button,
   **LB / RB** or **Tab** switch pages, **Y** Apply (save), **X** this page's defaults, **B / Escape / Start / F1** close.

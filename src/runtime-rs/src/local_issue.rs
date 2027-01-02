@@ -114,6 +114,42 @@ pub fn confirm(store: &dyn Blobs, card: Card) -> (Status, Outcome) {
     }
 }
 
+/// The player takes a card without a summon: it becomes the Master's and is issued at once. Its place in the ledger; that of the
+/// first one when such a card was issued before.
+pub fn grant(store: &dyn Blobs, card: Card) -> Result<usize> {
+    if !fits(card) {
+        return Err(Status::Invalid);
+    }
+    let place = |ledger: &Ledger| ledger.cards().iter().position(|&c| c == card);
+    let (mut master, ledger) = stored(store).map_err(|(e, _)| e)?;
+    if let Some(at) = place(&ledger) {
+        return Ok(at);
+    }
+    if master.owned(card) == 0 {
+        master.add_cards(&[card])?;
+        master.save(store)?;
+    }
+    match confirm(store, card).0 {
+        Status::Ok => place(&Ledger::load(store)?).ok_or(Status::Invalid),
+        e => Err(e),
+    }
+}
+
+/// Gives the Master one more copy of a card (e.g. NP2-NP5 or MLB Craft Essence) and issues it at once.
+/// Returns the new ledger index (the last matching position). Refuses when full or save is damaged.
+pub fn grant_copy(store: &dyn Blobs, card: Card) -> Result<usize> {
+    if !fits(card) {
+        return Err(Status::Invalid);
+    }
+    let (mut master, _ledger) = stored(store).map_err(|(e, _)| e)?;
+    master.add_cards(&[card])?;
+    master.save(store)?;
+    match confirm(store, card).0 {
+        Status::Ok => Ledger::load(store)?.cards().iter().rposition(|&c| c == card).ok_or(Status::Invalid),
+        e => Err(e),
+    }
+}
+
 /// Owned copies not issued yet, in the Master's order.
 pub fn pending(store: &dyn Blobs) -> Result<Vec<Card>> {
     let (master, ledger) = stored(store).map_err(|(e, _)| e)?;
@@ -218,5 +254,180 @@ mod ffi {
                 })
                 .into()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::RefCell, collections::BTreeMap};
+
+    #[derive(Default)]
+    struct MemStore(RefCell<BTreeMap<Vec<u8>, Vec<u8>>>);
+    impl Blobs for MemStore {
+        fn read(&self, key: &CStr, max: usize) -> Result<Vec<u8>> {
+            let data = self.0.borrow().get(key.to_bytes()).cloned().ok_or(Status::Unavailable)?;
+            if data.len() > max { Err(Status::Invalid) } else { Ok(data) }
+        }
+        fn write(&self, key: &CStr, data: &[u8]) -> Result<()> {
+            self.0.borrow_mut().insert(key.to_bytes().to_vec(), data.to_vec());
+            Ok(())
+        }
+    }
+
+    fn registered_master(count: usize) -> Master {
+        let mut m = Master::default();
+        let name = b"Tester";
+        m.name[..name.len()].copy_from_slice(name);
+        m.registration = crate::local_master::REGISTERED;
+        for i in 0..count {
+            m.cards[i] = Card { word0: (i % 500 + 1) as u16, word1: (i / 500) as u16 };
+        }
+        m.card_count = count as u16;
+        m
+    }
+
+    #[test]
+    fn grant_adds_new_card_and_reuses_existing() {
+        let store = MemStore::default();
+        let m = registered_master(0);
+        m.save(&store).unwrap();
+
+        let card = Card { word0: 130, word1: 0 };
+        let at = grant(&store, card).unwrap();
+        assert_eq!(at, 0);
+        let m_after = Master::load_registered(&store).unwrap();
+        let l_after = Ledger::load(&store).unwrap();
+        assert_eq!(m_after.owned(card), 1);
+        assert_eq!(l_after.issued(card), 1);
+        assert_eq!(l_after.cards(), &[card]);
+
+        // Second grant of already-issued card returns same index, no duplicate.
+        assert_eq!(grant(&store, card).unwrap(), 0);
+        assert_eq!(Master::load_registered(&store).unwrap().owned(card), 1);
+        assert_eq!(Ledger::load(&store).unwrap().count, 1);
+
+        // Owned-but-not-issued card issues without adding a second copy to Master.
+        let unissued = Card { word0: 42, word1: 0 };
+        let mut m2 = Master::load_registered(&store).unwrap();
+        m2.add_cards(&[unissued]).unwrap();
+        m2.save(&store).unwrap();
+        assert_eq!(grant(&store, unissued).unwrap(), 1);
+        assert_eq!(Master::load_registered(&store).unwrap().owned(unissued), 1);
+        assert_eq!(Ledger::load(&store).unwrap().issued(unissued), 1);
+    }
+
+    #[test]
+    fn grant_refuses_invalid_card_and_full_master() {
+        let store = MemStore::default();
+        let m = registered_master(MAX_CARDS);
+        m.save(&store).unwrap();
+        let before = store.0.borrow().clone();
+
+        // Card that does not fit.
+        assert_eq!(grant(&store, Card { word0: 0, word1: 0 }), Err(Status::Invalid));
+        assert_eq!(grant(&store, Card { word0: 1, word1: 0x20 }), Err(Status::Invalid));
+        // Master already has MAX_CARDS (3000) and does not own card 999.
+        assert_eq!(grant(&store, Card { word0: 999, word1: 0 }), Err(Status::Invalid));
+        assert_eq!(*store.0.borrow(), before);
+    }
+
+    #[test]
+    fn grant_never_overwrites_damaged_save() {
+        // Damaged master blob.
+        let store = MemStore::default();
+        let bad_master = b"CORRUPT-MASTER".to_vec();
+        store.write(crate::local_master::KEY, &bad_master).unwrap();
+        assert!(grant(&store, Card { word0: 10, word1: 0 }).is_err());
+        assert_eq!(store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap(), &bad_master);
+        assert!(!store.0.borrow().contains_key(KEY.to_bytes()));
+
+        // Damaged ledger blob.
+        let store = MemStore::default();
+        registered_master(1).save(&store).unwrap();
+        let good_master = store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap().clone();
+        let bad_ledger = b"CORRUPT-LEDGER".to_vec();
+        store.write(KEY, &bad_ledger).unwrap();
+        assert!(grant(&store, Card { word0: 10, word1: 0 }).is_err());
+        assert_eq!(store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap(), &good_master);
+        assert_eq!(store.0.borrow().get(KEY.to_bytes()).unwrap(), &bad_ledger);
+
+        // Ledger that does not belong to Master (issued more than owned).
+        let store = MemStore::default();
+        registered_master(0).save(&store).unwrap();
+        let empty_master = store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap().clone();
+        let mut mismatch = Ledger::default();
+        mismatch.cards[0] = Card { word0: 7, word1: 0 };
+        mismatch.count = 1;
+        let mismatch_blob = mismatch.encode().unwrap();
+        store.write(KEY, &mismatch_blob).unwrap();
+        assert_eq!(grant(&store, Card { word0: 10, word1: 0 }), Err(Status::Invalid));
+        assert_eq!(store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap(), &empty_master);
+        assert_eq!(store.0.borrow().get(KEY.to_bytes()).unwrap(), &mismatch_blob);
+    }
+
+    #[test]
+    fn grant_copy_reaches_np5_and_returns_new_indices() {
+        let store = MemStore::default();
+        registered_master(0).save(&store).unwrap();
+
+        let card = Card { word0: 130, word1: 0 };
+        let other = Card { word0: 8, word1: 0 };
+        assert_eq!(grant(&store, card).unwrap(), 0);
+        assert_eq!(grant(&store, other).unwrap(), 1);
+        for np in 2..=5 {
+            let at = grant_copy(&store, card).unwrap();
+            assert_eq!(at, np);
+            let m = Master::load_registered(&store).unwrap();
+            let l = Ledger::load(&store).unwrap();
+            assert_eq!(m.owned(card), np);
+            assert_eq!(l.issued(card), np);
+            assert_eq!(l.cards()[at], card);
+        }
+        assert_eq!(Master::load_registered(&store).unwrap().owned(other), 1);
+        assert_eq!(Ledger::load(&store).unwrap().issued(other), 1);
+    }
+
+    #[test]
+    fn grant_copy_refuses_invalid_card_and_full_cap() {
+        let store = MemStore::default();
+        registered_master(MAX_CARDS).save(&store).unwrap();
+        let before = store.0.borrow().clone();
+
+        assert_eq!(grant_copy(&store, Card { word0: 0, word1: 0 }), Err(Status::Invalid));
+        assert_eq!(grant_copy(&store, Card { word0: 1, word1: 0x20 }), Err(Status::Invalid));
+        assert_eq!(grant_copy(&store, Card { word0: 1, word1: 0 }), Err(Status::Invalid));
+        assert_eq!(*store.0.borrow(), before);
+    }
+
+    #[test]
+    fn grant_copy_never_overwrites_damaged_save() {
+        let store = MemStore::default();
+        let bad_master = b"CORRUPT-MASTER".to_vec();
+        store.write(crate::local_master::KEY, &bad_master).unwrap();
+        assert!(grant_copy(&store, Card { word0: 10, word1: 0 }).is_err());
+        assert_eq!(store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap(), &bad_master);
+        assert!(!store.0.borrow().contains_key(KEY.to_bytes()));
+
+        let store = MemStore::default();
+        registered_master(1).save(&store).unwrap();
+        let good_master = store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap().clone();
+        let bad_ledger = b"CORRUPT-LEDGER".to_vec();
+        store.write(KEY, &bad_ledger).unwrap();
+        assert!(grant_copy(&store, Card { word0: 1, word1: 0 }).is_err());
+        assert_eq!(store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap(), &good_master);
+        assert_eq!(store.0.borrow().get(KEY.to_bytes()).unwrap(), &bad_ledger);
+
+        let store = MemStore::default();
+        registered_master(0).save(&store).unwrap();
+        let empty_master = store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap().clone();
+        let mut mismatch = Ledger::default();
+        mismatch.cards[0] = Card { word0: 7, word1: 0 };
+        mismatch.count = 1;
+        let mismatch_blob = mismatch.encode().unwrap();
+        store.write(KEY, &mismatch_blob).unwrap();
+        assert_eq!(grant_copy(&store, Card { word0: 7, word1: 0 }), Err(Status::Invalid));
+        assert_eq!(store.0.borrow().get(crate::local_master::KEY.to_bytes()).unwrap(), &empty_master);
+        assert_eq!(store.0.borrow().get(KEY.to_bytes()).unwrap(), &mismatch_blob);
     }
 }

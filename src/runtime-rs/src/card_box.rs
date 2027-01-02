@@ -7,7 +7,7 @@ use crate::{
         Files,
         ffi::{fgo_boot_files_close, fgo_boot_files_open, fgo_boot_files_read},
     },
-    local_issue::Ledger,
+    local_issue::{self, Ledger},
     local_master::{Card, Master},
 };
 use std::{
@@ -131,6 +131,14 @@ pub fn cards() -> Option<(Vec<Card>, Vec<usize>)> {
 }
 pub fn choose(choice: &Choice) -> bool {
     storage().is_some_and(|store| choice.save(&store).is_ok())
+}
+/// Gives the Master who plays a card that they have not summoned; its place among the issued ones.
+pub fn add(number: u16) -> Option<usize> {
+    local_issue::grant(&storage()?, Card { word0: number, word1: 0 }).ok()
+}
+/// Gives the Master who plays one more copy of a card (NP2-NP5 / MLB CE); its new place among the issued ones.
+pub fn add_copy(card: Card) -> Option<usize> {
+    local_issue::grant_copy(&storage()?, card).ok()
 }
 /// A file of the game, up to `most` bytes.
 pub fn read(path: &str, most: usize) -> Option<Vec<u8>> {

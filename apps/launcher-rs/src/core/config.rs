@@ -7,6 +7,7 @@ use std::{
 };
 
 pub const LANGUAGES: &[&str] = &["ja", "en"];
+pub const UI_LANGUAGES: &[&str] = &["en", "fr"];
 pub const RENDER_MODES: &[&str] = &["auto", "hdtv720", "wxga3", "hdtv1080", "wqhd", "uhd"];
 pub const GAMEPADS: &[&str] = if cfg!(windows) { &["auto", "sdl3", "xinput", "none"] } else { &["auto", "sdl3", "none"] };
 /// Every sessions directory ends with this: the runner derives its output root from it.
@@ -22,6 +23,8 @@ pub struct Config {
     pub input_config: String,
     pub gamepad: String,
     pub language: String,
+    /// Launcher interface language (`"en"` or `"fr"`; `""` treated as `"en"`).
+    pub ui_language: String,
     pub render_mode: String,
     /// Which versions the launcher gets by itself (`update::CHANNELS`).
     pub updates: String,
@@ -105,6 +108,7 @@ impl Config {
             input_config: String::new(),
             gamepad: "auto".into(),
             language: "ja".into(),
+            ui_language: String::new(),
             render_mode: String::new(),
             updates: "stable".into(),
         }
@@ -136,6 +140,7 @@ impl Config {
         };
         choice("gamepad", GAMEPADS, &mut cfg.gamepad);
         choice("language", LANGUAGES, &mut cfg.language);
+        choice("ui_language", UI_LANGUAGES, &mut cfg.ui_language);
         choice("render_mode", RENDER_MODES, &mut cfg.render_mode);
         choice("updates", update::CHANNELS, &mut cfg.updates);
         if !Path::new(&cfg.image).is_file()
@@ -166,7 +171,7 @@ impl Config {
         ini.write(&layout.config)
     }
 
-    fn pairs(&self) -> [(&'static str, &str); 10] {
+    fn pairs(&self) -> [(&'static str, &str); 11] {
         [
             ("runner", &self.runner),
             ("image", &self.image),
@@ -176,6 +181,7 @@ impl Config {
             ("input_config", &self.input_config),
             ("gamepad", &self.gamepad),
             ("language", &self.language),
+            ("ui_language", &self.ui_language),
             ("render_mode", &self.render_mode),
             ("updates", &self.updates),
         ]
@@ -238,4 +244,33 @@ pub fn find_image(path: &Path) -> Result<PathBuf, ImageProblem> {
         .map_err(|_| ImageProblem::Unreadable)?
         .len();
     if &head != b"MZ" || size < 1024 * 1024 { Err(ImageProblem::NotTheGame) } else { Ok(clean(&image)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_language_round_trips_and_rejects_invalid_values() {
+        let root = std::env::temp_dir().join(format!("fgo-cfg-uilang-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let layout = Layout::new(&root.join("bin"), Some(&root.join("isolated/config/launcher.cfg")));
+        std::fs::create_dir_all(layout.config.parent().unwrap()).unwrap();
+
+        let base = Config::default_for(&layout);
+        assert_eq!(base.ui_language, "");
+
+        let fr = Config { ui_language: "fr".into(), ..base.clone() };
+        fr.save(Some(&base), &layout).unwrap();
+        assert_eq!(Config::load(&layout).unwrap().ui_language, "fr");
+
+        let en = Config { ui_language: "en".into(), ..fr.clone() };
+        en.save(Some(&fr), &layout).unwrap();
+        assert_eq!(Config::load(&layout).unwrap().ui_language, "en");
+
+        std::fs::write(&layout.config, "ui_language=de\n").unwrap();
+        assert_eq!(Config::load(&layout).unwrap().ui_language, "");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

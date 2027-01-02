@@ -98,20 +98,21 @@ fn main() -> std::process::ExitCode {
     }
     if args.iter().any(|a| a == "--play") {
         return match hosted::play(&layout) {
-            Ok(end) if !end.is_problem() => 0.into(),
+            Ok(end) if !end.outcome.is_problem() => 0.into(),
             Ok(end) => {
-                say(format!("The game ended with a problem: {end:?}"));
+                say(hosted::failure_report(&end));
                 1.into()
             }
             Err(why) => {
-                say(why);
+                say(hosted::redact_home(&why));
                 1.into()
             }
         };
     }
     let lang = match option("--lang").as_deref() {
         Some("fr") => Lang::Fr,
-        _ => Lang::En,
+        Some("en") => Lang::En,
+        _ => if Config::load(&layout).is_ok_and(|cfg| cfg.ui_language == "fr") { Lang::Fr } else { Lang::En },
     };
     let shot = option("--screenshot").map(PathBuf::from);
     /* an update that was downloaded last time, before there is a window */

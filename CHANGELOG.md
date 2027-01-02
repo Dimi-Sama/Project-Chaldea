@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.6 (not released)
+
+- **Clearer crash reports in RecompLauncher.** When the game closes with an error, the log now shows the exit code, the session folder, and the last 20 lines of `stderr.txt` (your home folder is replaced by `~`).
+- **Add Servants and Craft Essences you do not have yet from the Cards screen** (F3, or Start then A): two new tabs, "+ Servants" and "+ Craft Essences", show missing cards. The first press shows a warning, the next adds the card for good and puts it in the deck if there is room. Page with LT / RT or Home / End.
+- **Safer saves, backups, menus, and Linux stability.** Quest progress now holds up to 1,000 quests and no longer silently drops chapter unlocks past ~115 quests. Backups now include skipped chapters (`chapter.local`), notice progress beyond new cards, clean older files on restore, and the launcher can recover damaged Master slots into a new slot. Present Box rewards are no longer lost with 0 Servants in the deck, the Settings menu scrolls on small displays, Cards screen edge cases (scrolling hit-boxes, tab fitting at 175–200%, tiny windows, status timer) are fixed, Linux stack release/path checks are hardened, and launcher VSync/>60 FPS, `amd`, `follow`, and signal reporting match the runtime.
+- **Duplicate cards (NP2–NP5 / MLB CE), base-only filter, and smoother Cards browsing.** On owned cards, the Cards screen now shows your copy count (`Owned: xN`) and lets you press **G** or **+ Copy** (with the same one-time warning) to add another copy for NP levels or Craft Essence limit breaks. On **+ Servants** and **+ Craft Essences**, **F** or **Base only** / **All prints** filters to base prints, and `.farc` archives are now cached in memory while browsing.
+- **Launcher quality of life (FR/EN toggle, play time, save export/import, `Tab` navigation).** Switch the launcher between English and French in Settings (saved in `launcher.cfg`), view play time per Master, export/import saves (with an **Open folder** button on Masters), see the active `input_config` path, and switch tabs with **Tab** / **Shift+Tab**.
+- **One-click bug reports in the launcher.** Click **Copy report** on the Home error banner (or **Installation > Bug report > Copy**) to copy a paste-ready report with version, system, settings, Vulkan driver, overlay hooks, crash lines, and the last 40 lines of `stderr.txt` (your home folder is replaced by `~`, and a copy is saved as `bug-report.txt`). `--play` failure reports now also include version and OS.
+
 ## 0.1.5 (2027-01-01)
 
 - **The story goes on after Orleans.** The Demon God Pillar appears once the last quest of a chapter is cleared, and the next chapter opens

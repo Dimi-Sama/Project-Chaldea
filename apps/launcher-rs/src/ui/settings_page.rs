@@ -1,5 +1,5 @@
 //! Settings: rows changed with left / right and saved at once, in the files the in-game menu edits too.
-use super::{App, Page, input::Act, theme::*};
+use super::{App, Lang, Page, input::Act, theme::*};
 use crate::core::{config::RENDER_MODES, settings::*, update, upscalers::{self, Kind}};
 use eframe::egui::{Align2, CursorIcon, Id, Painter, Rect, Sense, Ui, pos2, vec2};
 
@@ -21,7 +21,9 @@ enum Key {
     Sound,
     Volume,
     Language,
+    UiLanguage,
     Gamepad,
+    InputConfig,
     Updates,
 }
 
@@ -79,7 +81,7 @@ impl App {
                     row(Key::Vsync, "V-Sync", on(s.vsync), t("Évite l'image coupée en deux, avec un peu plus de délai.", "Avoids tearing, with slightly more delay.")),
                     row(Key::Display, t("Affichage", "Display"), match s.display.as_str() { "windowed" => t("Fenêtre", "Window"), "fullscreen" => t("Plein écran", "Full screen"), _ => t("Automatique", "Automatic") }.into(), t("Fenêtre ou plein écran.", "Window or full screen.")),
                     row(Key::Overlay, t("Compteur FPS", "FPS counter"), match s.fps_overlay.as_str() { "compact" => t("Simple", "Compact"), "advanced" => t("Détaillé", "Detailed"), _ => t("Désactivé", "Off") }.into(), t("Affiche les images par seconde pendant le jeu.", "Shows the frame rate while playing.")),
-                    row(Key::Gpu, t("Carte graphique", "Graphics card"), match s.gpu.as_str() { "nvidia" => "NVIDIA", "intel" => "Intel", _ => t("Automatique", "Automatic") }.into(), t("Automatique choisit la carte dédiée. À changer seulement sur un PC portable qui prend la mauvaise.", "Automatic picks the dedicated card. Change it only on a laptop that uses the wrong one.")),
+                    row(Key::Gpu, t("Carte graphique", "Graphics card"), match s.gpu.as_str() { "nvidia" => "NVIDIA", "amd" => "AMD", "intel" => "Intel", _ => t("Automatique", "Automatic") }.into(), t("Automatique choisit la carte dédiée. À changer seulement sur un PC portable qui prend la mauvaise.", "Automatic picks the dedicated card. Change it only on a laptop that uses the wrong one.")),
                 ]);
                 rows
             }
@@ -97,7 +99,9 @@ impl App {
             _ => {
                 let mut rows = vec![
                 row(Key::Language, t("Langue du jeu", "Game language"), if self.cfg.language == "en" { "English" } else { "日本語 (original)" }.into(), t("Le pack anglais est téléchargé et mis à jour tout seul. Les voix restent en japonais.", "The English pack is downloaded and kept up to date by itself. Voices stay Japanese.")),
+                row(Key::UiLanguage, t("Langue du launcher", "Launcher language"), if self.cfg.ui_language == "fr" { "Français" } else { "English" }.into(), t("Langue de l'interface du launcher. Enregistrée dans launcher.cfg.", "Language of the launcher interface. Saved in launcher.cfg.")),
                 row(Key::Gamepad, t("Manette", "Controller"), match self.cfg.gamepad.as_str() { "sdl3" => "SDL3", "xinput" => "XInput", "none" => t("Aucune", "None"), _ => t("Automatique", "Automatic") }.into(), t("Automatique reconnaît les manettes Xbox, PlayStation et Switch Pro. Clavier et souris marchent toujours.", "Automatic handles Xbox, PlayStation and Switch Pro controllers. Keyboard and mouse always work.")),
+                row(Key::InputConfig, t("Config. contrôles", "Input config"), if self.cfg.input_config.trim().is_empty() { t("Par défaut", "Default").into() } else { self.cfg.input_config.clone() }, t("Chemin du fichier de touches personnalisées chargé au lancement (input_config dans launcher.cfg). Lecture seule ici.", "Path of the custom key bindings file loaded at launch (input_config in launcher.cfg). Read-only here.")),
                 ];
                 if self.place.is_some() {
                     rows.push(row(Key::Updates, t("Mises à jour du launcher", "Launcher updates"), match self.cfg.updates.as_str() { "beta" => t("Bêta", "Beta"), "off" => t("Désactivées", "Off"), _ => "Stable" }.into(), t("Téléchargées toutes seules, puis mises en place au démarrage suivant, dans le même dossier. Tes sauvegardes et tes réglages restent. Bêta : les nouveautés plus tôt, avec plus de bugs.", "Downloaded by themselves, then put in place at the next start, in the same folder. Your saves and settings stay. Beta: new things earlier, with more bugs.")));
@@ -119,7 +123,7 @@ impl App {
                 step(RENDER_MODES, &mut self.cfg.render_mode, by);
             }
             Key::Upscaler => step(UPSCALERS, &mut s.upscaler, by),
-            Key::Quality => step(&QUALITIES[1..], &mut s.quality, by),
+            Key::Quality => step(QUALITIES, &mut s.quality, by),
             Key::Rate => {
                 let at = RATES.iter().position(|r| *r == s.target_fps).unwrap_or(0) as i32;
                 s.target_fps = RATES[(at + by).rem_euclid(RATES.len() as i32) as usize];
@@ -136,7 +140,14 @@ impl App {
             Key::Sound => s.sound = !s.sound,
             Key::Volume => s.volume = s.volume.saturating_add_signed(by * 5).min(100),
             Key::Language => step(crate::core::config::LANGUAGES, &mut self.cfg.language, by),
+            Key::UiLanguage => {
+                if self.cfg.ui_language.is_empty() {
+                    self.cfg.ui_language = "en".into();
+                }
+                step(crate::core::config::UI_LANGUAGES, &mut self.cfg.ui_language, by);
+            }
             Key::Gamepad => step(crate::core::config::GAMEPADS, &mut self.cfg.gamepad, by),
+            Key::InputConfig => {}
             Key::Updates => step(update::CHANNELS, &mut self.cfg.updates, by),
         }
         let mut result = Ok(());
@@ -149,6 +160,8 @@ impl App {
         if let Err(e) = result {
             (self.cfg, self.set) = (cfg, set);
             self.say(format!("{}: {e}", self.tr("Réglage non enregistré", "Setting not saved")), true);
+        } else if key == Key::UiLanguage {
+            self.lang = if self.cfg.ui_language == "fr" { Lang::Fr } else { Lang::En };
         }
     }
 
@@ -191,29 +204,32 @@ impl App {
         let mut change = None;
         for (i, row) in rows.iter().enumerate() {
             let r = Rect::from_min_size(pos2(area.left(), top + i as f32 * pitch), vec2(width, pitch - 6.0));
-            if self.touch(ui, r, i, ("setting", self.tab, i)) {
+            let readonly = row.key == Key::InputConfig;
+            if self.touch(ui, r, i, ("setting", self.tab, i)) && !readonly {
                 change = Some((row.key, 1));
             }
             self.entry(ui.ctx(), p, r, i);
             p.text(r.left_center() + vec2(18.0, 0.0), Align2::LEFT_CENTER, row.label, body(17.0), TEXT);
             let on = self.focus == i;
             let mid = r.right() - 150.0;
-            fitted(p, pos2(mid, r.center().y), Align2::CENTER_CENTER, 220.0, &row.value, bold(16.0), if on { GOLD } else { SOFT });
-            for (right, dx) in [(false, -126.0), (true, 126.0)] {
-                let c = pos2(mid + dx, r.center().y);
-                let hit = ui.interact(Rect::from_center_size(c, vec2(36.0, r.height())), Id::unique(("arrow", self.tab, i, right)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-                arrow(p, c, right, 5.5, if hit.hovered() { TEXT } else if on { GOLD } else { alpha(DIM, 0.6) });
-                if hit.clicked() {
-                    self.focus = i;
-                    change = Some((row.key, if right { 1 } else { -1 }));
+            fitted(p, pos2(mid, r.center().y), Align2::CENTER_CENTER, 220.0, &row.value, bold(16.0), if readonly { SOFT } else if on { GOLD } else { SOFT });
+            if !readonly {
+                for (right, dx) in [(false, -126.0), (true, 126.0)] {
+                    let c = pos2(mid + dx, r.center().y);
+                    let hit = ui.interact(Rect::from_center_size(c, vec2(36.0, r.height())), Id::unique(("arrow", self.tab, i, right)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                    arrow(p, c, right, 5.5, if hit.hovered() { TEXT } else if on { GOLD } else { alpha(DIM, 0.6) });
+                    if hit.clicked() {
+                        self.focus = i;
+                        change = Some((row.key, if right { 1 } else { -1 }));
+                    }
                 }
-            }
-            if on {
-                for a in acts {
-                    match a {
-                        Act::Left => change = Some((row.key, -1)),
-                        Act::Right | Act::Accept => change = Some((row.key, 1)),
-                        _ => {}
+                if on {
+                    for a in acts {
+                        match a {
+                            Act::Left => change = Some((row.key, -1)),
+                            Act::Right | Act::Accept => change = Some((row.key, 1)),
+                            _ => {}
+                        }
                     }
                 }
             }

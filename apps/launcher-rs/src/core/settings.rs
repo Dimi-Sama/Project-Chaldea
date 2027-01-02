@@ -10,7 +10,7 @@ pub const UPSCALERS: &[&str] = &["off", "fsr1", "fsr2", "dlss", "fsr"];
 pub const QUALITIES: &[&str] = &["follow", "native", "quality", "balanced", "performance", "ultra"];
 pub const DISPLAYS: &[&str] = &["auto", "windowed", "fullscreen"];
 pub const OVERLAYS: &[&str] = &["off", "compact", "advanced"];
-pub const GPUS: &[&str] = &["auto", "nvidia", "intel"];
+pub const GPUS: &[&str] = &["auto", "nvidia", "amd", "intel"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {

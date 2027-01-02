@@ -88,7 +88,39 @@ fn a_crash_is_not_a_success() {
     let p = Place::new("crash", V1151, "crash");
     assert!(p.prepare(&p.0.join("copy")).0);
     let (good, said) = p.run(&["--play"]);
-    assert!(!good && said.last().unwrap().contains("Crashed"), "{said:?}");
+    assert!(!good && said.first().unwrap().contains("The game crashed"), "{said:?}");
+    assert!(said.iter().any(|l| l.starts_with("Session folder: ")), "{said:?}");
+}
+
+#[test]
+fn an_exit_fault_prints_exit_code_session_and_redacted_stderr() {
+    let p = Place::new("exitfault-log", V1151, "exitfault-log");
+    assert!(p.prepare(&p.0.join("copy")).0);
+    let fake_home = p.0.join("fake-home");
+    let fake_home_str = fake_home.to_string_lossy().into_owned();
+    let exe = p.0.join("pkg/bin").join(if cfg!(windows) { "launcher.exe" } else { "launcher" });
+    let out = Command::new(exe)
+        .args(["--play"])
+        .env("RECOMPLAUNCHER", "1")
+        .env("RECOMPLAUNCHER_DATA", p.0.join("their data"))
+        .env("FGO_NO_UPSCALER_DOWNLOADS", "1")
+        .env("HOME", &fake_home)
+        .env("USERPROFILE", &fake_home)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert!(lines[0].contains("without naming a failed step") && lines[0].contains("exit code 1"), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("Session folder: ") && l.contains("portable-play-")), "{lines:?}");
+    assert!(!stdout.contains(&fake_home_str), "home path leaked in:\n{stdout}");
+    assert!(!stdout.contains(&fake_home_str.replace('\\', "/")), "home path (/) leaked in:\n{stdout}");
+    let stderr_at = lines.iter().position(|l| *l == "Last lines of stderr.txt:").expect("missing stderr header");
+    let tail = &lines[stderr_at + 1..];
+    assert_eq!(tail.len(), 20, "{tail:?}");
+    assert!(tail.iter().any(|l| l.contains("~/game/file-25")), "{tail:?}");
+    assert!(!tail.iter().any(|l| l.contains("diag line 1:")), "{tail:?}");
+    assert!(tail.join("\n").len() <= 4096);
 }
 
 #[test]

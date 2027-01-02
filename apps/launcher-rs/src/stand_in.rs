@@ -39,6 +39,14 @@ fn main() {
             report(r#"{"failureSymbol":""}"#);
             std::process::exit(1)
         }
+        "exitfault-log" => {
+            let home = env::var("HOME").or_else(|_| env::var("USERPROFILE")).unwrap_or_default();
+            for i in 1..=25 {
+                eprintln!("diag line {i}: opening {home}/game/file-{i}");
+            }
+            report(r#"{"failureSymbol":""}"#);
+            std::process::exit(1)
+        }
         "inuse" => {
             eprintln!("profile slot in use: another process holds the lock");
             std::process::exit(4)

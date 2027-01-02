@@ -77,6 +77,7 @@ int main(void) {
     /* another Master's slot is independent */
     CHECK(fgo_local_quest_load(&s2, &q) == FGO_OK && q.count == 0);
     /* a full store refuses a new quest but still replaces an existing one */
+    CHECK(FGO_LOCAL_QUEST_MAX == 1000 && FGO_LOCAL_QUEST_BLOB_MAX == 33014);
     {   static fgo_quest_record many[FGO_LOCAL_QUEST_MAX];
         for (unsigned i = 0; i < FGO_LOCAL_QUEST_MAX; ++i) many[i] = rec(0, 1000 + i, -1);
         CHECK(fgo_local_quest_put(&s2, many, FGO_LOCAL_QUEST_MAX) == FGO_OK && other.bytes <= FGO_LOCAL_QUEST_BLOB_MAX);

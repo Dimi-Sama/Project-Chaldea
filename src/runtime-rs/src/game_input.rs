@@ -80,6 +80,7 @@ pub mod pad {
     pub const LEFT: u32 = 1 << 13;
     pub const RIGHT: u32 = 1 << 14;
     pub const LEFT_TRIGGER: u32 = 1 << 15;
+    pub const RIGHT_TRIGGER: u32 = 1 << 16;
 }
 /// `FGO_KEY_*` the menus use.
 pub mod key {

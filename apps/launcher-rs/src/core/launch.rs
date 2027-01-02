@@ -93,6 +93,14 @@ pub struct Places {
     pub shader_cache: String,
 }
 
+fn shader_cache_dir(sessions: &str, fgo_cache: Option<String>, xdg_cache: Option<String>, home: Option<String>) -> String {
+    let nonempty = |v: Option<String>| v.filter(|s| !s.is_empty());
+    nonempty(fgo_cache)
+        .or_else(|| nonempty(xdg_cache).map(|d| format!("{d}/fgo-arcade-portable/shaders")))
+        .or_else(|| nonempty(home).map(|h| format!("{h}/.cache/fgo-arcade-portable/shaders")))
+        .unwrap_or_else(|| format!("{sessions}/shader-cache"))
+}
+
 /// Everything that can be refused before a process exists. Creates nothing.
 pub fn check(cfg: &Config) -> Result<Places, StartError> {
     let file = |what, path: &str| if Path::new(path).is_file() { Ok(slashes(&clean(Path::new(path)))) } else { Err(StartError::Missing(what, path.to_owned())) };
@@ -114,10 +122,8 @@ pub fn check(cfg: &Config) -> Result<Places, StartError> {
     let shader_cache = if cfg!(windows) || hosted::data().is_some() {
         format!("{sessions}/shader-cache")
     } else {
-        let set = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
-        let cache = set("FGO_SHADER_CACHE").unwrap_or_else(|| {
-            set("XDG_CACHE_HOME").unwrap_or_else(|| set("HOME").unwrap_or_default() + "/.cache") + "/fgo-arcade-portable/shaders"
-        });
+        let var = |n: &str| std::env::var(n).ok();
+        let cache = shader_cache_dir(&sessions, var("FGO_SHADER_CACHE"), var("XDG_CACHE_HOME"), var("HOME"));
         absolute("shader cache", &cache)?
     };
     /* the game's files and the packaged data are only ever read */
@@ -171,14 +177,15 @@ pub fn environment(cfg: &Config, set: &Settings, layout: &Layout, at: &Places) -
     /* above 60 the game keeps its 60 Hz simulation and renders at that rate */
     let high = set.target_fps > 60;
     put(high, "FGO_HIGH_FPS", &set.target_fps.to_string());
-    put(high && !set.vsync, "FGO_VK_PRESENT", "mailbox");
-    put(set.vsync, "FGO_VK_PRESENT", "fifo");
+    put(high, "FGO_VK_PRESENT", "mailbox");
+    put(set.vsync && !high, "FGO_VK_PRESENT", "fifo");
     put(set.shadows != "default", "FGO_SHADOW_RESOLUTION", &set.shadows);
     put(!set.bloom, "FGO_BLOOM", "0");
     put(!set.depth_of_field, "FGO_DEPTH_OF_FIELD", "0");
     put(!set.motion_blur, "FGO_MOTION_BLUR", "0");
     put(set.taa, "FGO_TAA", "native");
     put(set.gpu == "nvidia", "FGO_VK_DEVICE", "NVIDIA");
+    put(set.gpu == "amd", "FGO_VK_DEVICE", "AMD");
     put(set.gpu == "intel", "FGO_VK_DEVICE", "Intel");
     let fsr = clean(&layout.bin.join("../share/fsr1"));
     put(fsr.join("ffx_fsr1.h").is_file() && std::env::var_os("FGO_FSR1_DIR").is_none(), "FGO_FSR1_DIR", &slashes(&fsr));
@@ -316,7 +323,7 @@ impl Session {
                     self.starts += 1;
                     return None;
                 }
-                let ended = conclude(&self.dir, status.code(), self.running_seen);
+                let ended = conclude(&self.dir, status.code(), exit_signal(&status), self.running_seen);
                 let _ = remember(&self.sessions, &ended);
                 self.ended = Some(ended);
             }
@@ -369,7 +376,20 @@ pub fn tail_of(path: &Path, limit: u64) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn conclude(dir: &Path, code: Option<i32>, running_seen: bool) -> Ended {
+fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
+    }
+}
+
+fn conclude(dir: &Path, code: Option<i32>, signal: Option<i32>, running_seen: bool) -> Ended {
     let errors = tail_of(&dir.join("stderr.txt"), 65536);
     let report = fs::read(dir.join("state/whole-boot.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
     let symbol = report.as_ref().and_then(|r| r.get("failureSymbol")).and_then(|v| v.as_str()).unwrap_or("");
@@ -377,15 +397,23 @@ fn conclude(dir: &Path, code: Option<i32>, running_seen: bool) -> Ended {
         let lines: Vec<&str> = errors.lines().filter(|l| !l.trim().is_empty()).collect();
         lines[lines.len().saturating_sub(4)..].join("\n")
     };
+    let signal_detail = || {
+        let last = last_lines();
+        match signal {
+            Some(s) if last.is_empty() => format!("killed by signal {s}"),
+            Some(s) => format!("killed by signal {s}\n{last}"),
+            None => last,
+        }
+    };
     let (outcome, detail) = match (&report, code) {
         (_, Some(4)) if errors.contains("profile slot in use") => (Outcome::SlotInUse, last_lines()),
-        (_, None) => (Outcome::Crashed, last_lines()), /* ended by a signal */
+        (_, None) => (Outcome::Crashed, signal_detail()), /* ended by a signal */
         (None, _) => (if running_seen { Outcome::Crashed } else { Outcome::StartFailed }, last_lines()),
         (Some(_), _) if !symbol.is_empty() => (Outcome::Stopped, symbol.to_owned()),
         (Some(_), Some(0)) => (Outcome::Clean, String::new()),
         (Some(_), _) => (Outcome::ExitFault, last_lines()),
     };
-    Ended { outcome, exit_code: code.unwrap_or(-1), session: dir.to_owned(), detail }
+    Ended { outcome, exit_code: code.or_else(|| signal.map(|s| 128 + s)).unwrap_or(-1), session: dir.to_owned(), detail }
 }
 
 /// `<sessions>/last-launch.txt`, the record the other launchers read and write too.
@@ -407,4 +435,69 @@ pub fn last(cfg: &Config) -> Option<Ended> {
         session: get("session")?.into(),
         detail: get("detail").unwrap_or("").replace('|', "\n"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_cache_falls_back_to_sessions_when_env_unset_or_empty() {
+        let sessions = "/tmp/sessions/build/boot-p2";
+        assert_eq!(shader_cache_dir(sessions, Some("/custom".into()), Some("/xdg".into()), Some("/home/user".into())), "/custom");
+        assert_eq!(shader_cache_dir(sessions, Some(String::new()), Some("/xdg".into()), Some("/home/user".into())), "/xdg/fgo-arcade-portable/shaders");
+        assert_eq!(shader_cache_dir(sessions, None, Some(String::new()), Some("/home/user".into())), "/home/user/.cache/fgo-arcade-portable/shaders");
+        assert_eq!(shader_cache_dir(sessions, None, None, None), "/tmp/sessions/build/boot-p2/shader-cache");
+        assert_eq!(shader_cache_dir(sessions, Some(String::new()), Some(String::new()), Some(String::new())), "/tmp/sessions/build/boot-p2/shader-cache");
+    }
+
+    #[test]
+    fn vsync_and_gpu_match_settings_store_environment() {
+        let cfg = Config::default_for(&Layout::new(Path::new("/tmp/pkg/bin"), None));
+        let layout = Layout::new(Path::new("/tmp/pkg/bin"), None);
+        let places = Places {
+            runner: "/tmp/pkg/bin/runner".into(),
+            image: "/tmp/game/App/ago.exe".into(),
+            data: "/tmp/pkg/data".into(),
+            sessions: "/tmp/sessions/build/boot-p2".into(),
+            output: "/tmp/sessions".into(),
+            profiles: "/tmp/profiles".into(),
+            shader_cache: "/tmp/sessions/shader-cache".into(),
+        };
+        let get = |set: &Settings, name: &str| {
+            environment(&cfg, set, &layout, &places).into_iter().filter(|(k, _)| *k == name).map(|(_, v)| v).collect::<Vec<_>>()
+        };
+
+        /* 60 Hz: vsync controls fifo */
+        assert_eq!(get(&Settings { target_fps: 60, vsync: false, ..Default::default() }, "FGO_VK_PRESENT"), Vec::<String>::new());
+        assert_eq!(get(&Settings { target_fps: 60, vsync: true, ..Default::default() }, "FGO_VK_PRESENT"), vec!["fifo"]);
+        /* >60 Hz: mailbox always wins, matching runtime-rs settings_store.rs */
+        assert_eq!(get(&Settings { target_fps: 120, vsync: false, ..Default::default() }, "FGO_VK_PRESENT"), vec!["mailbox"]);
+        assert_eq!(get(&Settings { target_fps: 120, vsync: true, ..Default::default() }, "FGO_VK_PRESENT"), vec!["mailbox"]);
+        /* GPU choices */
+        assert_eq!(get(&Settings { gpu: "auto".into(), ..Default::default() }, "FGO_VK_DEVICE"), Vec::<String>::new());
+        assert_eq!(get(&Settings { gpu: "nvidia".into(), ..Default::default() }, "FGO_VK_DEVICE"), vec!["NVIDIA"]);
+        assert_eq!(get(&Settings { gpu: "amd".into(), ..Default::default() }, "FGO_VK_DEVICE"), vec!["AMD"]);
+        assert_eq!(get(&Settings { gpu: "intel".into(), ..Default::default() }, "FGO_VK_DEVICE"), vec!["Intel"]);
+    }
+
+    #[test]
+    fn conclude_records_unix_signal_cleanly() {
+        let dir = std::env::temp_dir().join(format!("fgo-launch-signal-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("stderr.txt"), "fatal line\n").unwrap();
+
+        let ended = conclude(&dir, None, Some(11), true);
+        assert_eq!(ended.outcome, Outcome::Crashed);
+        assert_eq!(ended.exit_code, 139);
+        assert!(ended.detail.contains("killed by signal 11"), "{}", ended.detail);
+        assert!(ended.detail.contains("fatal line"), "{}", ended.detail);
+
+        let ended_no_sig = conclude(&dir, None, None, true);
+        assert_eq!(ended_no_sig.outcome, Outcome::Crashed);
+        assert_eq!(ended_no_sig.exit_code, -1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

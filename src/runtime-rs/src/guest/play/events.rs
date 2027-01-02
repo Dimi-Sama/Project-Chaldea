@@ -19,7 +19,7 @@ const TABLE: u64 = image(0x1c7_a490);
 const ENTRY: u64 = 0x1e0;
 const MOST_ENTRIES: u64 = 512;
 const MOST_QUESTS: usize = 2048;
-const MOST_TEXT: usize = 0xc000;
+const MOST_TEXT: usize = 0x60000;
 
 /// A list of the answer: the game's functions that read it, put it in place, and end the one that was read.
 struct List {
@@ -51,6 +51,9 @@ const LISTS: [List; 3] = [
 /// Reads the list from a JSON array into the answer, as the game reads a server's.
 fn give(t: Turn, list: &List, text: &[u8]) {
     if !(1..=MOST_TEXT).contains(&text.len()) {
+        if text.len() > MOST_TEXT {
+            say!(t, "portable.event.answer {}: {} byte(s) of JSON exceeds MOST_TEXT ({MOST_TEXT}); list dropped", list.name, text.len());
+        }
         return;
     }
     let bytes = text.len() as u64;

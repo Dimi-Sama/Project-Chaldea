@@ -37,10 +37,13 @@ impl Rig {
     }
     fn press(&mut self, keys: &[Key]) {
         for &key in keys {
-            let event = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
-            self.frame(vec![event(true)]);
-            self.frame(vec![event(false)]);
+            self.press_mod(key, Modifiers::NONE);
         }
+    }
+    fn press_mod(&mut self, key: Key, modifiers: Modifiers) {
+        let event = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        self.frame(vec![event(true)]);
+        self.frame(vec![event(false)]);
     }
     fn setting(&self, section: &str, key: &str) -> Option<String> {
         let file = if section.is_empty() { self.layout.config.clone() } else { self.layout.settings() };
@@ -93,6 +96,56 @@ fn a_new_version_is_offered_with_what_is_in_it() {
 }
 
 #[test]
+fn settings_allow_stepping_follow_quality_and_amd_gpu() {
+    let mut r = Rig::new("settings-follow-amd");
+    r.press(&[Down, Enter]); /* Home -> Settings */
+    r.press(&[Down, Right, Right]); /* upscaling: fsr1, fsr2; quality row appears */
+    assert_eq!(r.setting("graphics", "upscaler").as_deref(), Some("fsr2"));
+    r.press(&[Down, Left, Left]); /* quality: quality -> native -> follow */
+    assert_eq!(r.setting("graphics", "upscalerQuality").as_deref(), Some("follow"));
+    /* down to GPU row: Rate(1), Vsync(2), Display(3), Overlay(4), Gpu(5) */
+    r.press(&[Down, Down, Down, Down, Down, Right, Right]); /* auto -> nvidia -> amd */
+    assert_eq!(r.setting("graphics", "gpuDevice").as_deref(), Some("amd"));
+}
+
+#[test]
+fn a_damaged_master_slot_restores_into_a_new_slot() {
+    let r = Rig::new("damaged-restore");
+    let profiles = r.root.join("isolated/profiles");
+    let slots = masters::profiles(profiles.to_str().unwrap()).unwrap();
+    let id = slots.create("Hero", 0xabcd, 1_791_970_000).unwrap();
+    {
+        let (_lock, save) = slots.open(&id).unwrap();
+        let mut master = fgo_runtime_rs::local_master::Master { registration: fgo_runtime_rs::local_master::REGISTERED, ..Default::default() };
+        master.name[..4].copy_from_slice(b"Rika");
+        fgo_runtime_rs::blob::Blobs::write(&save, fgo_runtime_rs::local_master::KEY, &master.encode().unwrap()).unwrap();
+    }
+    let backup = slots.backup(&id, "manual", 1_791_970_100, false).unwrap().unwrap();
+    /* corrupt every file under save/ recursively so the slot is State::Damaged */
+    fn corrupt_tree(dir: &std::path::Path) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let p = entry.unwrap().path();
+            if p.is_dir() {
+                corrupt_tree(&p);
+            } else if p.is_file() {
+                fs::write(&p, b"corrupt!").unwrap();
+            }
+        }
+    }
+    corrupt_tree(&profiles.join(&id).join("save"));
+    let store = Store { root: profiles.to_string_lossy().into_owned() };
+    assert_eq!(store.list().unwrap()[0].state, State::Damaged);
+
+    let new_id = store.restore(&id, &backup).unwrap().expect("damaged slot must restore into a new slot");
+    assert_ne!(new_id, id);
+    let list = store.list().unwrap();
+    let restored = list.iter().find(|m| m.id == new_id).expect("restored slot should be listed");
+    assert_eq!(restored.state, State::Registered);
+    assert_eq!(restored.name, "Rika");
+    assert_eq!(restored.label, "Hero");
+}
+
+#[test]
 fn a_master_is_renamed_from_its_page() {
     let mut r = Rig::new("masters");
     let profiles = r.root.join("isolated/profiles");
@@ -108,4 +161,111 @@ fn a_master_is_renamed_from_its_page() {
     assert_eq!((list.len(), list[0].id.as_str(), list[0].label.as_str(), list[0].state), (1, id.as_str(), "Old name", State::Empty));
     assert!(store.backup(&id).unwrap_err().contains("nothing to copy") && store.backups(&id).unwrap().is_empty());
     assert!(store.restore(&id, "../../elsewhere").unwrap_err().contains("refused"));
+}
+
+#[test]
+fn ui_language_switches_live_and_saves_with_shift_tab() {
+    let mut r = Rig::new("ui-language");
+    assert_eq!(r.app.lang(), Lang::En);
+    r.press(&[Down, Enter]); /* Home -> Settings (tab 0) */
+    r.press_mod(Key::Tab, Modifiers::SHIFT); /* wrap tab 0 -> tab 3 */
+    /* Tab 3 rows: 0=Game language, 1=Launcher language, 2=Controller, 3=Input config (read-only) */
+    r.press(&[Down, Right]);
+    assert_eq!(r.setting("", "ui_language").as_deref(), Some("fr"));
+    assert_eq!(r.app.lang(), Lang::Fr);
+    r.press(&[Right]);
+    assert_eq!(r.setting("", "ui_language").as_deref(), Some("en"));
+    assert_eq!(r.app.lang(), Lang::En);
+    /* Tab moves forward from tab 3 -> tab 0, where Right changes render_mode */
+    r.press_mod(Key::Tab, Modifiers::NONE);
+    r.press(&[Right]);
+    assert_eq!(r.setting("", "render_mode").as_deref(), Some("hdtv720"));
+}
+
+#[test]
+fn input_config_row_is_read_only_in_settings_tab_3() {
+    let mut r = Rig::new("input-config-ro");
+    fs::write(&r.layout.config, format!("profiles={}\ninput_config=C:/custom/pad.ini\n", r.root.join("isolated/profiles").display())).unwrap();
+    r.app = App::new(r.layout.clone(), Lang::En);
+    r.press(&[Down, Enter]); /* Home -> Settings */
+    r.press_mod(Key::Tab, Modifiers::SHIFT); /* tab 3 */
+    r.press(&[Down, Down, Down, Right, Left, Enter]); /* row 3: Input config */
+    assert_eq!(r.setting("", "input_config").as_deref(), Some("C:/custom/pad.ini"));
+}
+
+#[test]
+fn master_play_time_export_import_and_refusals() {
+    let r = Rig::new("export-import");
+    let profiles = r.root.join("isolated/profiles");
+    let other_profiles = r.root.join("isolated/other-profiles");
+    let exports = r.root.join("isolated/exports");
+    let store = Store { root: profiles.to_string_lossy().into_owned() };
+    let dst_store = Store { root: other_profiles.to_string_lossy().into_owned() };
+    let slots = masters::profiles(profiles.to_str().unwrap()).unwrap();
+
+    /* Empty slot refused */
+    let empty_id = slots.create("Blank", 0x1111, 1_791_970_000).unwrap();
+    assert!(store.export_to(&empty_id, &exports).unwrap_err().contains("empty"));
+
+    /* Registered slot with play time */
+    let id = slots.create("Main", 0x2222, 1_791_970_000).unwrap();
+    {
+        let (_lock, save) = slots.open(&id).unwrap();
+        let mut master = fgo_runtime_rs::local_master::Master { registration: fgo_runtime_rs::local_master::REGISTERED, ..Default::default() };
+        master.name[..4].copy_from_slice(b"Mash");
+        fgo_runtime_rs::blob::Blobs::write(&save, fgo_runtime_rs::local_master::KEY, &master.encode().unwrap()).unwrap();
+    }
+    slots.note_session(&id, 1_791_970_500, 2 * 3600 + 15 * 60).unwrap();
+    let list = store.list().unwrap();
+    let main = list.iter().find(|m| m.id == id).unwrap();
+    assert_eq!(main.last_played, 1_791_970_500);
+    assert_eq!(main.play_seconds, 8100);
+    assert_eq!(masters::format_play_time(main.play_seconds), "2h 15m");
+
+    /* In-use slot refused */
+    {
+        let _lock = slots.open(&id).unwrap();
+        assert!(store.export_to(&id, &exports).unwrap_err().contains("in use"));
+    }
+
+    /* Export -> import round-trip */
+    let exported = store.export_to(&id, &exports).unwrap();
+    let exported_path = std::path::Path::new(&exported);
+    assert!(exported_path.is_dir());
+    let imported_id = dst_store.import_from(exported_path, "Imported").unwrap();
+    let imported_list = dst_store.list().unwrap();
+    let imported = imported_list.iter().find(|m| m.id == imported_id).unwrap();
+    assert_eq!(imported.state, State::Registered);
+    assert_eq!(imported.name, "Mash");
+    assert_eq!(imported.label, "Imported");
+
+    /* Damaged slot refused */
+    fn corrupt_tree(dir: &std::path::Path) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let p = entry.unwrap().path();
+            if p.is_dir() {
+                corrupt_tree(&p);
+            } else if p.is_file() {
+                fs::write(&p, b"corrupt!").unwrap();
+            }
+        }
+    }
+    corrupt_tree(&profiles.join(&id).join("save"));
+    assert!(store.export_to(&id, &exports).unwrap_err().contains("damaged"));
+}
+
+#[test]
+fn install_page_bug_report_saves_file() {
+    let mut rig = Rig::new("bug-report");
+    let sessions = rig.root.join("isolated/sessions");
+    let mut cfg = fgo_launcher::core::config::Config::load(&rig.layout).unwrap();
+    cfg.sessions = fgo_launcher::core::config::slashes(&sessions);
+    cfg.save(None, &rig.layout).unwrap();
+    rig.app = App::new(rig.layout.clone(), Lang::En);
+    rig.app.open(Page::Install);
+    rig.frame(vec![]);
+    rig.press(&[Down, Down, Down, Down, Down, Down, Enter]);
+    let saved = fs::read_to_string(sessions.join("bug-report.txt")).expect("bug-report.txt not written");
+    assert!(saved.contains("Project Chaldea bug report"), "{saved}");
+    assert!(saved.contains("Settings:"), "{saved}");
 }

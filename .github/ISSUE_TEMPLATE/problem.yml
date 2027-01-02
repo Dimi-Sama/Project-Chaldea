@@ -36,6 +36,6 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: End of the log
-      description: "stderr.txt of that session (the launcher opens the folder), or user/latest.log on a PS5. Look for your name in the paths first."
+      label: Bug report / end of the log
+      description: "In the launcher, click **Copy report** on the error banner (or **Installation > Bug report > Copy**). It includes version, settings, Vulkan info and the end of `stderr.txt`, hides your username as `~`, and also saves `bug-report.txt`. On PS5, attach `user/latest.log`."
       render: text

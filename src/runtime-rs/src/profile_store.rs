@@ -4,10 +4,11 @@ use crate::{
     Status,
     arcade_storage::{Durable, Host},
     blob::{Blobs, Result},
-    card_box, host,
+    card_box, host, local_chapter,
+    local_growth,
     local_issue::{self, Ledger},
     local_master::{self, Master, NAME_BYTES, REGISTERED},
-    local_growth, local_play, local_present, local_profile, local_quest, local_sortie,
+    local_play, local_present, local_profile, local_quest, local_sortie,
 };
 use std::{
     ffi::{CStr, CString},
@@ -25,7 +26,20 @@ const BLOB_MAX: usize = local_growth::BLOB_MAX;
 /// Names inside the records of a slot (and its backups), and of a developer session.
 const SLOT_STORE: &str = "master";
 const SESSION_STORE: &str = "cabinet";
-const KEYS: [&CStr; 9] = [local_master::KEY, local_profile::KEY, local_issue::KEY, local_sortie::KEY, local_quest::KEY, local_play::KEY, local_growth::KEY, card_box::KEY, local_present::KEY];
+const KEYS: [&CStr; 10] = [
+    local_master::KEY,
+    local_profile::KEY,
+    local_issue::KEY,
+    local_sortie::KEY,
+    local_quest::KEY,
+    local_play::KEY,
+    local_growth::KEY,
+    card_box::KEY,
+    local_present::KEY,
+    local_chapter::KEY,
+];
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// An absolute path as `host` gives and takes it.
 #[derive(Clone)]
@@ -137,15 +151,39 @@ struct Contents {
     state: State,
     master: Master,
     issue: Ledger,
+    present: u32,
+    total_bytes: u64,
+    hash: u64,
     problem: &'static str,
 }
 impl Contents {
     fn of(store: &dyn Blobs) -> Self {
-        let mut c = Self { state: State::Empty, master: Master::default(), issue: Ledger::default(), problem: "" };
+        let mut c = Self {
+            state: State::Empty,
+            master: Master::default(),
+            issue: Ledger::default(),
+            present: 0,
+            total_bytes: 0,
+            hash: FNV_OFFSET,
+            problem: "",
+        };
         if let Err(problem) = c.fill(store) {
             (c.state, c.problem) = (State::Damaged, problem);
         }
         c
+    }
+    fn digest(&mut self, index: usize, data: &[u8]) {
+        self.present |= 1u32 << index;
+        self.total_bytes = self.total_bytes.wrapping_add(data.len() as u64);
+        let feed = |h: &mut u64, bytes: &[u8]| {
+            for &b in bytes {
+                *h ^= u64::from(b);
+                *h = h.wrapping_mul(FNV_PRIME);
+            }
+        };
+        feed(&mut self.hash, &[index as u8]);
+        feed(&mut self.hash, &(data.len() as u64).to_le_bytes());
+        feed(&mut self.hash, data);
     }
     fn fill(&mut self, store: &dyn Blobs) -> std::result::Result<(), &'static str> {
         match Master::load(store) {
@@ -163,27 +201,35 @@ impl Contents {
         if !self.issue.belongs_to(&self.master) {
             return Err("the issue ledger names a card the Master does not own");
         }
+        for (k, key) in KEYS.iter().enumerate() {
+            match store.read(key, BLOB_MAX) {
+                Ok(data) => self.digest(k, &data),
+                Err(Status::Unavailable) => {}
+                Err(_) => return Err("a local record does not verify"),
+            }
+        }
         Ok(())
     }
     fn has_master(&self) -> bool {
         matches!(self.state, State::Registered | State::Provisional)
     }
     fn same_as(&self, other: &Self) -> bool {
-        self.state == other.state && self.master == other.master && self.issue == other.issue
+        self.state == other.state
+            && self.master == other.master
+            && self.issue == other.issue
+            && self.present == other.present
+            && self.total_bytes == other.total_bytes
+            && self.hash == other.hash
     }
 }
 
-/// Copies every record and reads it back. One that `from` lacks is left alone in `to`, except the issue ledger: it belongs
-/// to the Master being replaced and is emptied.
+/// Copies every record that `from` holds into `to` and reads it back. Keys `from` lacks are left to the caller
+/// (`restore` removes stale generation files after taking the safety backup).
 fn copy_records(from: &dyn Blobs, to: &dyn Blobs) -> Result<()> {
     for key in KEYS {
         let data = match from.read(key, BLOB_MAX) {
             Ok(data) => data,
-            Err(Status::Unavailable) if key != local_issue::KEY => continue,
-            Err(Status::Unavailable) => match to.read(key, BLOB_MAX) {
-                Err(Status::Unavailable) => continue,
-                _ => Ledger::default().encode()?,
-            },
+            Err(Status::Unavailable) => continue,
             Err(e) => return Err(e),
         };
         to.write(key, &data)?;
@@ -191,6 +237,19 @@ fn copy_records(from: &dyn Blobs, to: &dyn Blobs) -> Result<()> {
             Ok(back) if back == data => {}
             Ok(_) | Err(Status::Unavailable) => return Err(Status::IoError),
             Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+/// Removes both generation files of one key inside a durable store directory. Missing files are ignored.
+fn remove_key(base: &Place, space: &str, key: &CStr) -> Result<()> {
+    let key = key.to_str().map_err(|_| Status::Invalid)?;
+    for index in 0..2 {
+        let path = base.join(format!("arcade/{space}/blob.{key}.{index}.fgs"))?.os()?;
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(base.failure("remove-stale-blob", Status::IoError, &e)),
         }
     }
     Ok(())
@@ -478,6 +537,7 @@ impl Slot {
     }
 
     /// Puts a backup's records in place of the slot's, which are backed up first; that name goes to `safety`.
+    /// Keys absent from the backup are removed from the live save after the safety backup is written.
     fn restore(&self, source: Place, now: u64, safety: &mut String) -> Result<()> {
         if !source.is_directory() {
             return Err(Status::Unavailable);
@@ -488,13 +548,20 @@ impl Slot {
         if !wanted.has_master() {
             return Err(Status::Invalid);
         }
-        let live = self.save()?;
+        let save_dir = self.dir.join("save")?;
+        let live = open_store(save_dir.clone(), SLOT_STORE)?;
         match Contents::of(&live).state {
             State::Damaged => return Err(Status::Invalid),
             State::Empty => {}
             _ => *safety = self.backup("prerestore", now, false)?.unwrap_or_default(),
         }
-        copy_verified(&from, &wanted, &live)
+        copy_records(&from, &live)?;
+        for (k, key) in KEYS.iter().enumerate() {
+            if wanted.present & (1u32 << k) == 0 {
+                remove_key(&save_dir, SLOT_STORE, key)?;
+            }
+        }
+        if Contents::of(&live).same_as(&wanted) { Ok(()) } else { Err(Status::IoError) }
     }
 
     /// A new slot with the records of `source`, a registered Master; removed again if anything fails.
@@ -929,5 +996,120 @@ pub(crate) mod ffi {
     pub unsafe extern "C" fn fgo_profile_storage_close(s: *mut Durable) {
         // SAFETY: the same promise.
         unsafe { crate::arcade_storage::ffi::fgo_arcade_durable_destroy(s) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::local_growth::Growth;
+    use crate::local_master::Card;
+    use crate::local_quest::Record;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn scratch_dir(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("fgo-profile-store-{tag}-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn make_registered(store: &dyn Blobs) {
+        let mut m = Master { gender: 0, registration: REGISTERED, ..Master::default() };
+        m.name[..4].copy_from_slice(b"Test");
+        m.add_cards(&[Card { word0: 1, word1: 0 }]).unwrap();
+        m.save(store).unwrap();
+    }
+
+    #[test]
+    fn chapter_preserved_non_card_changes_backup_and_restore_clears_stale_blobs() {
+        let base = scratch_dir("saves");
+        let profiles_dir = base.join("profiles");
+        fs::create_dir_all(&profiles_dir).unwrap();
+        let profiles = Profiles::at(profiles_dir.to_str().unwrap()).unwrap();
+        let now = 1_791_849_600u64;
+
+        // 1. Create slot with Master only (no growth, no quest, no chapter, no issue).
+        let id = profiles.create("Main", 0x1111_2222_3333, now).unwrap();
+        {
+            let (_lock, store) = profiles.open(&id).unwrap();
+            make_registered(&store);
+        }
+        let b_base = profiles.backup(&id, "base", now, false).unwrap().unwrap();
+        assert_eq!(profiles.backup(&id, "auto", now + 1, true).unwrap(), None);
+
+        // 2. Changing growth.local without changing cards triggers only_changed backup.
+        {
+            let (_lock, store) = profiles.open(&id).unwrap();
+            let g = Growth { qp: 12345, ..Growth::default() };
+            local_growth::put(&store, &g).unwrap();
+        }
+        let b_growth = profiles.backup(&id, "auto", now + 2, true).unwrap();
+        assert!(b_growth.is_some(), "growth.local change must trigger backup");
+        assert_eq!(profiles.backup(&id, "auto", now + 3, true).unwrap(), None);
+
+        // 3. Changing quest.local without changing cards triggers only_changed backup.
+        {
+            let (_lock, store) = profiles.open(&id).unwrap();
+            let r = Record { singularity_id: 1, quest_id: 42, is_opened: 1, best_result: 0, ..Record::default() };
+            local_quest::put(&store, &[r]).unwrap();
+        }
+        let b_quest = profiles.backup(&id, "auto", now + 4, true).unwrap();
+        assert!(b_quest.is_some(), "quest.local change must trigger backup");
+        assert_eq!(profiles.backup(&id, "auto", now + 5, true).unwrap(), None);
+
+        // 4. Changing chapter.local triggers backup and is preserved across backup/restore.
+        {
+            let (_lock, store) = profiles.open(&id).unwrap();
+            local_chapter::skip(&store, 3).unwrap();
+            assert_eq!(local_issue::confirm(&store, Card { word0: 1, word1: 0 }), (Status::Ok, local_issue::Outcome::Recorded));
+        }
+        let b_chap = profiles.backup(&id, "chap", now + 6, true).unwrap().expect("chapter.local change must trigger backup");
+        assert_eq!(profiles.backup(&id, "auto", now + 7, true).unwrap(), None);
+
+        // 5. Restoring older backup without growth/quest/chapter/issue clears those stale blobs (both generations).
+        let mut safety = String::new();
+        profiles.restore(&id, &b_base, now + 8, &mut safety).unwrap();
+        assert!(!safety.is_empty());
+        {
+            let (_lock, store) = profiles.open(&id).unwrap();
+            assert_eq!(store.read(local_growth::KEY, BLOB_MAX), Err(Status::Unavailable));
+            assert_eq!(store.read(local_quest::KEY, BLOB_MAX), Err(Status::Unavailable));
+            assert_eq!(local_chapter::skipped(&store), Ok(None));
+            assert_eq!(store.read(local_issue::KEY, BLOB_MAX), Err(Status::Unavailable));
+        }
+        let save_blobs = profiles_dir.join(&id).join("save/arcade/master");
+        for stale in ["growth.local", "quest.local", "chapter.local", "issue.local"] {
+            for idx in 0..2 {
+                assert!(!save_blobs.join(format!("blob.{stale}.{idx}.fgs")).exists(), "stale {stale}.{idx} must be removed");
+            }
+        }
+
+        // 6. Restoring the chapter backup brings growth, quest, chapter, and issue back.
+        let mut safety2 = String::new();
+        profiles.restore(&id, &b_chap, now + 9, &mut safety2).unwrap();
+        {
+            let (_lock, store) = profiles.open(&id).unwrap();
+            assert_eq!(local_growth::load(&store).unwrap().qp, 12345);
+            assert_eq!(local_quest::load(&store).unwrap().len(), 1);
+            assert_eq!(local_chapter::skipped(&store), Ok(Some(3)));
+            assert_eq!(Ledger::load(&store).unwrap().count, 1);
+        }
+
+        // 7. Import preserves chapter.local.
+        let session_dir = base.join("session");
+        fs::create_dir_all(&session_dir).unwrap();
+        {
+            let session = open_store(Place(session_dir.to_str().unwrap().as_bytes().to_vec()), SESSION_STORE).unwrap();
+            make_registered(&session);
+            local_chapter::skip(&session, 5).unwrap();
+        }
+        let imported = profiles.import(session_dir.to_str().unwrap(), "Imported", 0x4444_5555_6666, now + 10).unwrap();
+        {
+            let (_lock, store) = profiles.open(&imported).unwrap();
+            assert_eq!(local_chapter::skipped(&store), Ok(Some(5)));
+        }
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

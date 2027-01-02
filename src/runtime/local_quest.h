@@ -26,7 +26,7 @@ extern "C" {
    Persistence: one key per Master slot, one versioned and checksummed blob; a missing key is "no result yet"; a damaged
    blob is FGO_INVALID and is never overwritten. */
 
-enum { FGO_LOCAL_QUEST_VERSION = 1, FGO_LOCAL_QUEST_MAX = 400, FGO_LOCAL_QUEST_RECORD_BYTES = 33,
+enum { FGO_LOCAL_QUEST_VERSION = 1, FGO_LOCAL_QUEST_MAX = 1000, FGO_LOCAL_QUEST_RECORD_BYTES = 33,
        FGO_LOCAL_QUEST_BLOB_MAX = 4 + 4 + 2 + FGO_LOCAL_QUEST_RECORD_BYTES * FGO_LOCAL_QUEST_MAX + 4 };
 #define FGO_LOCAL_QUEST_KEY "quest.local"
 

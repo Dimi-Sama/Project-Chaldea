@@ -92,7 +92,7 @@ pub(super) const LAST_SKIPPED: u64 = PLAYER + 0x1_b518;
 /// A quest's result in an answer or a request.
 const RESULT: u64 = 0xd0;
 const MOST_RESULTS: u64 = 32;
-const MOST_TEXT: usize = 0x1_0000;
+const MOST_TEXT: usize = 0x60000;
 
 pub(super) fn title(t: Turn, function: u32) -> bool {
     let manager = t.this();
@@ -226,17 +226,18 @@ fn answer(t: Turn, title: &Title, manager: u64) -> bool {
         _ => {}
     }
     let pass = t.pass();
+    let cmd_result = if refused { 2 } else { 1 };
     if title.kind == Kind::Progress {
         let results = t.get64(manager + 0x170).wrapping_sub(t.get64(manager + 0x168)) / RESULT;
         say!(
             t,
-            "portable.quest_progress.answer local: cmd_result 1, {results} quest result(s), no co-op record; result block status={} code={}; pass={pass}",
+            "portable.quest_progress.answer local: cmd_result {cmd_result}, {results} quest result(s), no co-op record; result block status={} code={}; pass={pass}",
             t.get32(PROGRESS),
             t.get32(PROGRESS + 4)
         );
         t.play.quests_logged_at.set(pass.wrapping_add(3));
     } else {
-        say!(t, "portable.local_title.answer {}: cmd_result 1 over the answer the original start reset (no list entry); pass={pass}", title.name);
+        say!(t, "portable.local_title.answer {}: cmd_result {cmd_result} over the answer the original start reset (no list entry); pass={pass}", title.name);
     }
     t.answer(1)
 }
@@ -289,6 +290,17 @@ fn give_results(t: Turn, manager: u64) {
     );
 }
 
+fn result_range_len(first: u64, end: u64) -> Option<usize> {
+    if first == 0 && end == 0 {
+        return Some(0);
+    }
+    if first == 0 || end < first || (end - first) % RESULT != 0 {
+        return None;
+    }
+    let count = (end - first) / RESULT;
+    (count <= MOST_RESULTS).then_some(count as usize)
+}
+
 /// The game hands over the result of a battle, to be sent: the quests' results in it are copied.
 pub(super) fn capture(t: Turn) {
     if !t.called_by(0xb1_3cc0, 0x178) {
@@ -299,11 +311,10 @@ pub(super) fn capture(t: Turn) {
     let container = t.m.general(super::super::eh::machine::RDX);
     let (first, end) = (t.get64(container + 0x200), t.get64(container + 0x208));
     play.results.take();
-    if first == 0 || end < first || (end - first) % RESULT != 0 || (end - first) / RESULT > MOST_RESULTS {
+    let Some(count) = result_range_len(first, end) else {
         return say!(t, "portable.battle_result.capture quest_progress_list not readable ({first:x}..{end:x}): nothing captured; pass={pass}");
-    }
-    let records: Vec<_> = (first..end).step_by(RESULT as usize).map(|at| read_result(t, at)).collect();
-    let count = records.len();
+    };
+    let records: Vec<_> = (0..count).map(|i| read_result(t, first + i as u64 * RESULT)).collect();
     for (i, r) in (1..).zip(&records) {
         say!(
             t,
@@ -431,4 +442,21 @@ pub(super) fn log_records(play: &Play, memory: super::super::eh::machine::Memory
         "portable.quest_progress.records {count} quest record(s) in the player record: {open} with their conditions met, {cleared} with a result (best_result != -1); pass={}",
         play.pass()
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn result_range_accepts_null_empty_and_rejects_bad_ranges() {
+        assert_eq!(result_range_len(0, 0), Some(0));
+        assert_eq!(result_range_len(0x1000, 0x1000), Some(0));
+        assert_eq!(result_range_len(0x1000, 0x1000 + RESULT), Some(1));
+        assert_eq!(result_range_len(0x1000, 0x1000 + RESULT * MOST_RESULTS), Some(MOST_RESULTS as usize));
+        assert_eq!(result_range_len(0, RESULT), None);
+        assert_eq!(result_range_len(0x2000, 0x1000), None);
+        assert_eq!(result_range_len(0x1000, 0x1001), None);
+        assert_eq!(result_range_len(0x1000, 0x1000 + RESULT * (MOST_RESULTS + 1)), None);
+    }
 }

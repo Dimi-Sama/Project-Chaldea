@@ -307,26 +307,58 @@ pub(super) fn watch(play: &Play, m: Memory) {
         store(play, m);
     }
 }
-/// Stores what has changed since the last time.
+/// Whether `store_after_present` has the preconditions needed to persist a Present Box reward.
+pub(super) fn can_store_after_present(play: &Play, m: Memory) -> bool {
+    play.growth.kept.borrow().is_some()
+        && m.get::<u8>(PRESENT) != 0
+        && play.storage().is_some_and(|storage| Master::load(storage).is_ok_and(|master| master.card_count > 0))
+}
+/// Stores what has changed since the last time, while keeping the empty-deck `left` guard for passive polls.
 pub(super) fn store(play: &Play, m: Memory) {
+    store_inner(play, m, false);
+}
+/// Stores growth immediately after claiming a Present Box reward, even if 0 Servants are currently in the deck.
+pub(super) fn store_after_present(play: &Play, m: Memory) -> bool {
+    store_inner(play, m, true)
+}
+fn store_inner(play: &Play, m: Memory, allow_empty_servants: bool) -> bool {
     if play.growth.kept.borrow().is_none() || m.get::<u8>(PRESENT) == 0 {
-        return;
+        if allow_empty_servants {
+            say!(
+                play,
+                "portable.growth.present_not_stored kept={} present={}: cannot persist growth after taking present; pass={}",
+                play.growth.kept.borrow().is_some(),
+                m.get::<u8>(PRESENT),
+                play.pass()
+            );
+        }
+        return false;
     }
-    let Some(storage) = play.storage() else { return };
-    let Some((mut now, known)) = read(m) else { return };
+    let Some(storage) = play.storage() else {
+        if allow_empty_servants {
+            say!(play, "portable.growth.present_not_stored no writable storage: cannot persist growth after taking present; pass={}", play.pass());
+        }
+        return false;
+    };
+    let Some((mut now, known)) = read(m) else {
+        if allow_empty_servants {
+            say!(play, "portable.growth.present_not_stored player record unreadable: cannot persist growth after taking present; pass={}", play.pass());
+        }
+        return false;
+    };
     let mut kept = play.growth.kept.borrow_mut();
-    let Some(old) = kept.as_ref().filter(|old| **old != now) else { return };
+    let Some(old) = kept.as_ref().filter(|old| **old != now) else { return true };
     /* only the Servants whose cards are in the deck are there; there are none at all once the player has left */
-    let left = now.servants.is_empty() && !old.servants.is_empty();
+    let left = !allow_empty_servants && now.servants.is_empty() && !old.servants.is_empty();
     now.with_absent(old);
     if *old == now {
-        return;
+        return true;
     }
     if left || !now.follows(old, |bag, id| known[bag].contains(&id)) || !Master::load(storage).is_ok_and(|m| m.card_count > 0) {
-        if super::few(&play.growth.refused, 4) {
+        if allow_empty_servants || super::few(&play.growth.refused, 4) {
             say!(play, "portable.growth.kept the player's record is not the one that was stored: left as it is; pass={}", play.pass());
         }
-        return;
+        return false;
     }
     let stored = local_growth::put(storage, &now);
     if super::few(&play.growth.stored, 64) || stored.is_err() {
@@ -345,5 +377,8 @@ pub(super) fn store(play: &Play, m: Memory) {
     }
     if stored.is_ok() {
         *kept = Some(now);
+        true
+    } else {
+        false
     }
 }

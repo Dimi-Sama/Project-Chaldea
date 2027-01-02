@@ -67,9 +67,14 @@ impl Order {
     /// Noted first, so that nothing can be taken twice.
     pub fn carry_out(&self, t: Turn) {
         let (Some(storage), Some(mut fates)) = (t.play.storage(), fates(t.play)) else { return };
+        if self.fate == Fate::Taken && !growth::can_store_after_present(t.play, t.m.memory) {
+            say!(t, "portable.present.refused cannot persist growth before taking {} present(s): left waiting; pass={}", self.presents.len(), t.pass());
+            return;
+        }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as u32);
         fates.extend(self.presents.iter().map(|p| (p.id, (self.fate, now))));
         let stored = local_present::put(storage, &fates);
+        let mut growth_saved = true;
         if stored.is_ok() && self.fate == Fate::Taken {
             for p in &self.presents {
                 if p.kind == SUPPLY {
@@ -78,8 +83,12 @@ impl Order {
                     growth::earn(t, shop::bag(p.kind), p.item, p.amount as i32);
                 }
             }
+            growth_saved = growth::store_after_present(t.play, t.m.memory);
+            if !growth_saved {
+                say!(t, "portable.present.warning failed to persist growth after taking {} present(s); pass={}", self.presents.len(), t.pass());
+            }
         }
         count(t.play, t.m.memory);
-        say!(t, "portable.present.done {:?} {} present(s), store status {}; pass={}", self.fate, self.presents.len(), number(&stored), t.pass());
+        say!(t, "portable.present.done {:?} {} present(s), store status {}, growth_saved={growth_saved}; pass={}", self.fate, self.presents.len(), number(&stored), t.pass());
     }
 }

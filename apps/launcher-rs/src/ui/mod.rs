@@ -10,7 +10,7 @@ use crate::core::{
     game::{self, Preparer, Problem},
     hosted,
     launch::{self, Ended, Outcome, Session, Stage, StartError},
-    masters::{Master, State, Store},
+    masters::{self, Master, State, Store},
     settings::Settings,
     update::{self, Place},
     upscalers::{self, Fetcher, Kind},
@@ -173,6 +173,9 @@ impl App {
     pub fn set_tab(&mut self, tab: usize) {
         self.tab = tab;
         self.focus = 0;
+    }
+    pub fn lang(&self) -> Lang {
+        self.lang
     }
 
     fn build(&mut self) -> Build {
@@ -408,6 +411,16 @@ impl App {
             StartError::Io(text) => format!("{}: {text}", self.tr("Le jeu n'a pas démarré", "The game did not start")),
         }
     }
+    fn copy_bug_report(&mut self, ctx: &Context) {
+        match hosted::save_bug_report(&self.cfg, &self.set, self.last.as_ref()) {
+            Ok((report, _)) => {
+                ctx.copy_text(report);
+                self.say(self.tr("Rapport copié et enregistré dans bug-report.txt.", "Bug report copied and saved to bug-report.txt."), false);
+            }
+            Err(e) => self.say(format!("{}: {e}", self.tr("Impossible de créer le rapport", "Could not create bug report")), true),
+        }
+    }
+
     fn outcome_text(&self, e: &Ended) -> String {
         match e.outcome {
             Outcome::Clean => self.tr("La dernière partie s'est fermée normalement.", "The last session closed normally.").into(),
@@ -620,11 +633,18 @@ impl App {
             y += h + if main { 14.0 } else { 4.0 } * s;
         }
         if let Some(e) = self.last.clone().filter(|e| e.outcome.is_problem()) {
-            let r = Rect::from_min_size(pos2(x, y + 12.0 * s), vec2(full.width() * 0.42, 44.0 * s));
+            let r = Rect::from_min_size(pos2(x, y + 12.0 * s), vec2(full.width() * 0.46, 44.0 * s));
             p.rect(r, 6, PANEL, Stroke::new(1.0, alpha(BAD, 0.7)), StrokeKind::Inside);
+            let copy_w = 138.0 * s;
+            let copy_btn = Rect::from_min_size(pos2(r.right() - copy_w - 8.0 * s, r.center().y - 14.0 * s), vec2(copy_w, 28.0 * s));
+            let text_area = Rect::from_min_max(r.min, pos2(copy_btn.left() - 6.0 * s, r.max.y));
             let text = format!("{}  ·  {}", self.outcome_text(&e), self.tr("voir le journal", "see the log"));
-            fitted(p, r.left_center() + vec2(14.0, 0.0), Align2::LEFT_CENTER, r.width() - 28.0, &text, body(14.0 * s), BAD);
-            if self.dialog.is_none() && ui.interact(r, Id::unique("last"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            fitted(p, r.left_center() + vec2(14.0, 0.0), Align2::LEFT_CENTER, text_area.width() - 20.0, &text, body(14.0 * s), BAD);
+            let copy_hit = ui.interact(copy_btn, Id::unique("last-copy-report"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            button(p, copy_btn, self.tr("Copier rapport", "Copy report"), self.dialog.is_none() && copy_hit.hovered());
+            if self.dialog.is_none() && copy_hit.clicked() {
+                self.copy_bug_report(ui.ctx());
+            } else if self.dialog.is_none() && ui.interact(text_area, Id::unique("last"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 reveal(&e.session);
             }
         }
@@ -685,6 +705,16 @@ impl App {
         if self.page != Page::Masters {
             return;
         }
+        let open_btn = Rect::from_min_size(pos2(area.right() - 168.0, full.top() + 34.0), vec2(168.0, 36.0));
+        let open_hit = ui.interact(open_btn, Id::unique("masters-open-folder"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        button(p, open_btn, self.tr("Ouvrir le dossier", "Open folder"), self.dialog.is_none() && open_hit.hovered());
+        if self.dialog.is_none() && open_hit.clicked() {
+            let root = PathBuf::from(&self.cfg.profiles);
+            let _ = std::fs::create_dir_all(&root);
+            if let Err(e) = open_folder(&root) {
+                self.say(format!("{}: {e}", self.tr("Impossible d'ouvrir le dossier", "Could not open folder")), true);
+            }
+        }
         let list = match &self.masters {
             Ok(list) => list.clone(),
             Err(e) => {
@@ -725,6 +755,10 @@ impl App {
             if m.created > 0 {
                 let (y, mo, d) = launch::date((m.created / 86400) as i64);
                 line += &format!("   ·   {} {y:04}-{mo:02}-{d:02}", self.tr("créé le", "created"));
+            }
+            let played = masters::format_play_time(m.play_seconds);
+            if !played.is_empty() {
+                line += &format!("   ·   {played}");
             }
             if !m.label.is_empty() {
                 line += &format!("   ·   {}", m.label);
@@ -818,6 +852,7 @@ impl App {
             (self.tr("Moteur du jeu", "Game runtime"), runner.is_file(), runner.display().to_string(), self.tr("Ouvrir", "Open")),
             (self.tr("Sauvegardes", "Saves"), saves.is_dir() || self.session.is_none(), saves.display().to_string(), self.tr("Ouvrir", "Open")),
             (self.tr("Journaux", "Logs"), true, self.cfg.sessions.clone(), self.tr("Ouvrir", "Open")),
+            (self.tr("Rapport de bug", "Bug report"), true, self.tr("Version, réglages, Vulkan et fin de stderr.txt (nom masqué par ~)", "Version, settings, Vulkan and end of stderr.txt (name hidden as ~)").into(), self.tr("Copier", "Copy")),
         ];
         self.walk(acts, rows.len());
         let pitch = ((area.height() - 30.0) / rows.len() as f32).min(88.0);
@@ -842,10 +877,11 @@ impl App {
                         let _ = std::fs::create_dir_all(&saves);
                         reveal(&saves);
                     }
-                    _ => {
+                    5 => {
                         let _ = std::fs::create_dir_all(&self.cfg.sessions);
                         reveal(std::path::Path::new(&self.cfg.sessions));
                     }
+                    _ => self.copy_bug_report(ui.ctx()),
                 }
             }
         }
@@ -921,12 +957,26 @@ impl App {
             self.dialog = Some(dialog);
             return;
         }
+        let mut selected = None;
         let result = match &dialog {
             Dialog::Update { .. } => return self.update_now(ui.ctx()),
-            Dialog::Restore { id, backup } => self.store().restore(id, backup).map(|()| self.tr("Sauvegarde restaurée.", "Backup restored.")),
-            Dialog::Rename { id, text } => self.store().set_label(id, text).map(|()| self.tr("Nom enregistré.", "Label saved.")),
+            Dialog::Restore { id, backup } => self.store().restore(id, backup).map(|new_id| {
+                if let Some(new_id) = new_id {
+                    selected = Some(new_id.clone());
+                    format!("{} {new_id}.", self.tr("Emplacement endommagé : sauvegarde restaurée dans le nouvel emplacement", "Damaged slot: backup restored to new slot"))
+                } else {
+                    self.tr("Sauvegarde restaurée.", "Backup restored.").into()
+                }
+            }),
+            Dialog::Rename { id, text } => self.store().set_label(id, text).map(|()| self.tr("Nom enregistré.", "Label saved.").into()),
         };
         self.open(Page::Masters);
+        if let Some(new_id) = selected
+            && let Ok(list) = &self.masters
+            && let Some(index) = list.iter().position(|m| m.id == new_id)
+        {
+            self.focus = index;
+        }
         match result {
             Ok(text) => self.say(text, false),
             Err(e) => self.say(e, true),
@@ -1055,11 +1105,15 @@ fn readable_stamp(name: &str) -> String {
 }
 
 fn reveal(path: &std::path::Path) {
+    let _ = open_folder(path);
+}
+
+fn open_folder(path: &std::path::Path) -> Result<(), String> {
     let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
     let path = if cfg!(windows) { path.to_string_lossy().replace('/', "\\") } else { path.to_string_lossy().into_owned() };
-    if let Ok(mut child) = std::process::Command::new(program).arg(path).spawn() {
-        std::thread::spawn(move || child.wait());
-    }
+    let mut child = std::process::Command::new(program).arg(path).spawn().map_err(|e| format!("{program}: {e}"))?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// The pages need a height of 600 points. A small screen that asks for large text (the Steam Deck in Gaming Mode: 800 pixels at 2.13) gets a

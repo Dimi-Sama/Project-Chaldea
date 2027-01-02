@@ -6,7 +6,7 @@ use crate::{
 use std::{ffi::CStr, fmt::Write};
 
 pub const KEY: &CStr = c"quest.local";
-const MAX: usize = 400;
+const MAX: usize = 1000;
 const RECORD: usize = 33;
 const BLOB_MAX: usize = 4 + 4 + 2 + RECORD * MAX + 4;
 const MAGIC: &[u8; 4] = b"FQST";
@@ -237,5 +237,26 @@ mod ffi {
         }
         // SAFETY: the caller's promise.
         unsafe { give_text(&json(if count == 0 { &[] } else { slice::from_raw_parts(records, count as usize) }), out, capacity) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn max_quests_round_trip_and_fits_profile_store() {
+        assert_eq!(MAX, 1000);
+        assert_eq!(BLOB_MAX, 33014);
+        assert!(BLOB_MAX < 65536);
+        let records: Vec<_> = (1..=MAX as u32)
+            .map(|id| Record { singularity_id: (id % 9) as i32, quest_id: id, is_opened: 1, best_result: 0, ..Record::default() })
+            .collect();
+        let blob = encode(&records).expect("encode 1000 quests");
+        assert_eq!(blob.len(), BLOB_MAX);
+        assert_eq!(decode(&blob), Ok(records));
+        let mut too_many = decode(&blob).unwrap();
+        too_many.push(Record { quest_id: MAX as u32 + 1, is_opened: 1, best_result: -1, ..Record::default() });
+        assert_eq!(encode(&too_many), Err(Status::Invalid));
     }
 }

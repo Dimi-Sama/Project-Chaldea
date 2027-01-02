@@ -283,6 +283,7 @@ pub struct Overlay {
     tab: usize,
     /// `items.len()`: the buttons.
     row: usize,
+    menu_scroll: usize,
     button: usize,
     items: Vec<Item>,
     status: &'static str,
@@ -371,6 +372,7 @@ impl Overlay {
             _ => self.general_page(),
         };
         self.row = self.row.min(self.items.len());
+        self.follow_row();
     }
     fn graphics_page(&self) -> Vec<Item> {
         let s = &self.edit;
@@ -619,6 +621,33 @@ impl Overlay {
     fn selectable(&self, row: usize) -> bool {
         row == self.items.len() || self.items.get(row).is_some_and(|i| !i.fixed())
     }
+    fn visible_rows(&self, l: &Layout) -> usize {
+        let px = |n: f32| (n * self.k) as i32;
+        if l.row_h <= 0 {
+            return 1;
+        }
+        ((l.button_y - px(8.0) - l.rows_y) / l.row_h).max(1) as usize
+    }
+    fn follow_row(&mut self) {
+        if self.view.contains(&0) || self.k <= 0.0 {
+            self.menu_scroll = 0;
+            return;
+        }
+        let l = self.layout();
+        let vis = self.visible_rows(&l);
+        if self.items.len() <= vis {
+            self.menu_scroll = 0;
+            return;
+        }
+        if self.row < self.items.len() {
+            if self.row < self.menu_scroll {
+                self.menu_scroll = self.row;
+            } else if self.row >= self.menu_scroll + vis {
+                self.menu_scroll = self.row + 1 - vis;
+            }
+        }
+        self.menu_scroll = self.menu_scroll.min(self.items.len() - vis);
+    }
     fn move_row(&mut self, by: i32) {
         let rows = self.items.len() + 1;
         let mut row = self.row;
@@ -632,6 +661,7 @@ impl Overlay {
             self.cue(Cue::Move);
         }
         (self.row, self.menu_dirty) = (row, true);
+        self.follow_row();
     }
     fn change(&mut self, by: i32) {
         let Some(item) = self.items.get(self.row) else {
@@ -774,13 +804,14 @@ impl Overlay {
     }
     fn first_row(&mut self) {
         self.row = (0..self.items.len()).find(|&r| self.selectable(r)).unwrap_or(self.items.len());
+        self.follow_row();
         self.menu_dirty = true;
     }
     fn turn_to(&mut self, tab: usize) {
         if tab != self.tab {
             self.cue(Cue::Move);
         }
-        (self.tab, self.quit_armed, self.return_armed) = (tab, false, false);
+        (self.tab, self.quit_armed, self.return_armed, self.menu_scroll) = (tab, false, false, 0);
         self.build_page();
         self.first_row();
     }
@@ -792,7 +823,7 @@ impl Overlay {
             return;
         }
         self.cue(Cue::Open);
-        (self.open, self.quit_armed, self.return_armed, self.edit, self.button) = (true, false, false, self.saved, APPLY);
+        (self.open, self.quit_armed, self.return_armed, self.edit, self.button, self.menu_scroll) = (true, false, false, self.saved, APPLY, 0);
         self.build_page();
         self.first_row();
         self.counters.menu_opens += 1;
@@ -989,9 +1020,11 @@ impl Overlay {
                 (self.row, self.button) = (self.items.len(), b);
                 self.press(b);
             }
-        } else if y >= l.rows_y {
-            let row = ((y - l.rows_y) / l.row_h) as usize;
-            if row < self.items.len() && self.selectable(row) {
+        } else if y >= l.rows_y && l.row_h > 0 {
+            let slot = ((y - l.rows_y) / l.row_h) as usize;
+            let vis = self.visible_rows(&l);
+            let row = self.menu_scroll + slot;
+            if slot < vis && row < self.items.len() && self.selectable(row) {
                 (self.row, self.menu_dirty) = (row, true);
                 /* the left third of the value steps back, the rest and the label forward */
                 self.change(if (l.value_x..l.value_x + l.value_w / 3).contains(&x) { -1 } else { 1 });
@@ -1009,7 +1042,10 @@ impl Overlay {
         let dt = if self.pad_ns != 0 && now > self.pad_ns { ((now - self.pad_ns) as f32 / 1e9).min(0.1) } else { 0.0 };
         self.pad_ns = now;
         let trigger = pad.left_trigger >= 0.5;
-        let held = pad.buttons | if trigger { pad::LEFT_TRIGGER } else { 0 };
+        let right_trigger = pad.right_trigger >= 0.5;
+        let held = pad.buttons
+            | if trigger { pad::LEFT_TRIGGER } else { 0 }
+            | if right_trigger { pad::RIGHT_TRIGGER } else { 0 };
         let pressed = held & !self.pad_before;
         self.pad_before = held;
         self.suppress &= pad.buttons;
@@ -1024,12 +1060,12 @@ impl Overlay {
                 self.suppress |= pad.buttons;
             }
         } else if self.open {
-            self.pad_in_menu(now, pad, pressed);
+            self.pad_in_menu(now, pad, pressed & !pad::RIGHT_TRIGGER);
         } else if pressed & pad::START != 0 && self.edit[Key::MenuOnStart] != 0 && !self.start_bound {
             self.open_menu();
             self.repeat = Repeat::default();
         } else {
-            return self.pad_in_game(pad, held, pressed, trigger, dt).map(|p| Pad { buttons: p.buttons & !self.suppress, ..p });
+            return self.pad_in_game(pad, held & !pad::RIGHT_TRIGGER, pressed & !pad::RIGHT_TRIGGER, trigger, dt).map(|p| Pad { buttons: p.buttons & !self.suppress, ..p });
         }
         self.counters.pad_frames_held_back += 1;
         None
@@ -1294,6 +1330,7 @@ impl Overlay {
         if l.w <= 0 || l.h <= 0 {
             return;
         }
+        self.follow_row();
         let px = |n: f32| (n * k) as i32;
         /* the canvas is filled apart from the rest of the overlay, which the rows read */
         let mut menu = std::mem::take(&mut self.menu);
@@ -1311,8 +1348,11 @@ impl Overlay {
             }
             c.text(font, x + (l.tab_w - font.width(name)) / 2, l.tab_y + (l.tab_h - line) / 2, name, col(if on { TEXT } else { DIM }));
         }
-        for (i, item) in self.items.iter().enumerate() {
-            let y = l.rows_y + i as i32 * l.row_h;
+        let vis = self.visible_rows(&l);
+        let end = (self.menu_scroll + vis).min(self.items.len());
+        for (slot, i) in (self.menu_scroll..end).enumerate() {
+            let item = &self.items[i];
+            let y = l.rows_y + slot as i32 * l.row_h;
             if y + l.row_h > l.button_y - px(8.0) {
                 break;
             }
@@ -1488,6 +1528,7 @@ impl Overlay {
                 self.font = Font::new(k);
             }
             (self.view, self.k) = (view, k);
+            self.follow_row();
             (self.menu_dirty, self.cursor_pressed, self.toast_drawn) = (true, None, false);
             self.counter_drawn.clear();
         }
@@ -1613,6 +1654,7 @@ impl Overlay {
             1 if index < self.items.len() && self.selectable(index) => {
                 if index != self.row {
                     self.row = index;
+                    self.follow_row();
                     if by == 0 {
                         self.cue(Cue::Move);
                     }
@@ -1906,6 +1948,7 @@ pub(crate) mod ffi {
             cards: None,
             tab: 0,
             row: 0,
+            menu_scroll: 0,
             button: APPLY,
             items: Vec::new(),
             status: "",
@@ -2127,5 +2170,106 @@ pub(crate) mod ffi {
             // SAFETY: the caller's promise.
             unsafe { put_text(slice::from_raw_parts_mut(out, room), &o.as_ref().map(Overlay::describe).unwrap_or_default()) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ptr::null;
+
+    fn make_overlay(initial: Settings) -> Box<Overlay> {
+        let desc = ffi::Desc {
+            ini_path: null(),
+            cfg_path: null(),
+            platform: null(),
+            build: null(),
+            notice: null(),
+            quit_label: null(),
+            session_note: null(),
+            bindings: null(),
+            upscalers_available: 1,
+            initial,
+            host: ffi::Host {
+                user: std::ptr::null_mut(),
+                apply: None,
+                touch: None,
+                release_game_input: None,
+                quit: None,
+                can_return_to_menu: None,
+                return_to_menu: None,
+                ui_event: None,
+            },
+        };
+        // SAFETY: valid descriptor pointing to nothing external; Box takes ownership back immediately.
+        unsafe { Box::from_raw(ffi::fgo_overlay_create(&desc)) }
+    }
+
+    #[test]
+    fn menu_scrolls_to_bottom_row_and_clicks_scrolled_row() {
+        let mut s = Settings::default();
+        s[Key::RenderScale] = 5;
+        s[Key::Upscaler] = FSR2;
+        s[Key::UiScale] = 150;
+        let mut o = make_overlay(s);
+        let stats = Stats { now_ns: 1_000_000_000, render: [1280, 720], ..Stats::default() };
+        o.open_menu();
+        let _ = o.present(&stats, None);
+        let l = o.layout();
+        let vis = o.visible_rows(&l);
+        assert!(o.items.len() > vis, "expected Graphics to overflow at UiScale=150%: items={} vis={vis}", o.items.len());
+        assert_eq!(o.menu_scroll, 0);
+
+        /* scroll down to the very last item row (Motion blur) */
+        let last = o.items.len() - 1;
+        while o.row < last {
+            o.move_row(1);
+            assert!(o.row >= o.menu_scroll && o.row < o.menu_scroll + vis);
+        }
+        assert_eq!(o.row, last);
+        assert_eq!(o.menu_scroll, o.items.len() - vis);
+        assert_eq!(&*o.items[o.row].label, b"Motion blur");
+        let _ = o.present(&stats, None);
+
+        /* clicking the last visible slot hits the scrolled row (Motion blur) */
+        let before = o.edit[Key::MotionBlur];
+        let slot = last - o.menu_scroll;
+        let px_x = l.x + l.pad + 10;
+        let px_y = l.y + l.rows_y + slot as i32 * l.row_h + l.row_h / 2;
+        let part = |n: i32, of: u32| ((n as f32 + 0.5) / of as f32 * 65535.0) as u16;
+        assert!(o.pointer(Pointer { kind: POINTER_DOWN, x: part(px_x, stats.render[0]), y: part(px_y, stats.render[1]) }));
+        assert_eq!(o.row, last);
+        assert_ne!(o.edit[Key::MotionBlur], before);
+
+        /* switching to a tab where all rows fit resets menu_scroll to 0 */
+        o.turn_to(1);
+        assert!(o.items.len() <= o.visible_rows(&o.layout()));
+        assert_eq!(o.menu_scroll, 0);
+
+        /* closing and reopening menu resets menu_scroll to 0 */
+        o.turn_to(0);
+        while o.row < last {
+            o.move_row(1);
+        }
+        assert!(o.menu_scroll > 0);
+        o.close(false);
+        o.open_menu();
+        assert_eq!(o.menu_scroll, 0);
+    }
+
+    #[test]
+    fn menu_scroll_stays_zero_when_all_rows_fit() {
+        let mut s = Settings::default();
+        s[Key::UiScale] = 100;
+        let mut o = make_overlay(s);
+        let stats = Stats { now_ns: 1_000_000_000, render: [1280, 720], ..Stats::default() };
+        o.open_menu();
+        let _ = o.present(&stats, None);
+        assert!(o.items.len() <= o.visible_rows(&o.layout()));
+        for _ in 0..o.items.len() + 2 {
+            assert_eq!(o.menu_scroll, 0);
+            o.move_row(1);
+        }
+        assert_eq!(o.menu_scroll, 0);
     }
 }

@@ -22,6 +22,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifndef FGO_PS4
+#include <pthread.h>
+#endif
 #ifdef FGO_PS4
 /* PS4: the image and the stacks are direct memory (src/platform/ps4/ps4_memory.c); no procfs */
 #include "ps4_memory.h"
@@ -82,6 +85,7 @@ static uint64_t read64(const unsigned char *p) { return (uint64_t)read32(p) | (u
 static uint32_t in_tree(const char *path,const char *root) {
     size_t n=strlen(root);
     if (n>1 && root[n-1]=='/') n--;
+    if (n==1 && root[0]=='/') return path[0]=='/';
     return strncmp(path,root,n)==0 && (path[n]==0 || path[n]=='/');
 }
 /* the canonical form of an absolute path whose leaf may be absent (allow_absent_leaf): realpath of the parent plus the
@@ -107,35 +111,91 @@ static fgo_status canonical(const char *path,char out[PATH_MAX],uint32_t allow_a
     if (snprintf(out,PATH_MAX,"%s/%s",strcmp(real,"/") ? real : "",leaf)>=PATH_MAX) return FGO_INVALID;
     return FGO_OK;
 }
-/* below a canonical root, no component may be a symbolic link (realpath of the full path equals the path itself) */
-static fgo_status no_link_below(const char *canonical_path,const char *requested) {
-    char real[PATH_MAX];
-    if (!realpath(requested,real)) return errno==ENOENT ? FGO_OK : FGO_IO_ERROR;
-    return strcmp(real,canonical_path) ? FGO_INVALID : FGO_OK;
+/* below a canonical root, no component may be a symbolic link */
+static fgo_status no_link_below(const char *root,const char *requested) {
+    if (!root || !requested || requested[0]!='/') return FGO_INVALID;
+    if (strlen(requested)>=PATH_MAX) return FGO_INVALID;
+    int below=(root[0]=='/' && root[1]==0);
+    const char *p=requested;
+    char cur[PATH_MAX],resolved[PATH_MAX];
+    size_t cur_len=0;
+    while (*p) {
+        while (*p=='/') p++;
+        if (!*p) break;
+        const char *seg=p;
+        while (*p && *p!='/') p++;
+        size_t seg_len=(size_t)(p-seg);
+        if (cur_len+1+seg_len>=PATH_MAX) return FGO_INVALID;
+        cur[cur_len++]='/';
+        memcpy(cur+cur_len,seg,seg_len);
+        cur_len+=seg_len;
+        cur[cur_len]=0;
+        if (!below) {
+            if (realpath(cur,resolved) && strcmp(resolved,root)==0) below=1;
+            continue;
+        }
+        struct stat st;
+        if (lstat(cur,&st)!=0) {
+            if (errno==ENOENT) {
+                const char *rest=p;
+                while (*rest=='/') rest++;
+                return *rest ? FGO_IO_ERROR : FGO_OK;
+            }
+            return FGO_IO_ERROR;
+        }
+        if (S_ISLNK(st.st_mode)) return FGO_INVALID;
+    }
+    return below ? FGO_OK : FGO_INVALID;
 }
 static fgo_status image_path(const char *path,char out[PATH_MAX]) {
     const char *root_env=getenv("FGO_WORK_ROOT");
     char root[PATH_MAX];
-    if (!root_env || !*root_env || !realpath(root_env,root)) return FGO_INVALID;
-    fgo_status s=canonical(path,out,0,0); if (s) return s;
-    if (!in_tree(out,root)) return FGO_INVALID;
+    fgo_status status=FGO_INVALID;
+    const char *operation="work-root";
+    int err=0;
+    if (!root_env || !*root_env || !realpath(root_env,root)) goto refused;
+    operation="canonical"; status=canonical(path,out,0,0); if (status) { err=errno; goto refused; }
+    operation="containment";
+    if (!in_tree(out,root)) { status=FGO_INVALID; goto refused; }
     return FGO_OK;
+refused:
+    fprintf(stderr,"portable.guest_create function=image_path operation=%s status=%u native_error=%d work_root=\"%s\" actual=\"%s\"\n",
+            operation,status,status==FGO_IO_ERROR?err:0,root_env?root_env:"(unset)",path?path:"(null)");
+    return status;
 }
 #ifndef FGO_OWNED_CHECKOUT
 #define FGO_OWNED_CHECKOUT "."
 #endif
 fgo_status fgo_guest_host_output_path(const char *path,wchar_t wide[4096],const char *phase,uint32_t directory) {
-    if (!phase || directory>1) return FGO_INVALID;
-    if (strcmp(phase,"p2") && strcmp(phase,"p3") && strcmp(phase,"p4") && strcmp(phase,"boot-p2")) return FGO_INVALID;
+    if (!phase || directory>1) {
+        fprintf(stderr,"portable.guest_create function=fgo_guest_host_output_path operation=arguments status=%u native_error=0 phase=\"%s\" actual=\"%s\"\n",
+                FGO_INVALID,phase?phase:"(null)",path?path:"(null)");
+        return FGO_INVALID;
+    }
+    if (strcmp(phase,"p2") && strcmp(phase,"p3") && strcmp(phase,"p4") && strcmp(phase,"boot-p2")) {
+        fprintf(stderr,"portable.guest_create function=fgo_guest_host_output_path operation=phase status=%u native_error=0 phase=\"%s\" actual=\"%s\"\n",
+                FGO_INVALID,phase,path?path:"(null)");
+        return FGO_INVALID;
+    }
     const char *base=getenv("FGO_OUTPUT_ROOT"); if (!base || !*base) base=FGO_OWNED_CHECKOUT;
     char narrow[PATH_MAX],root[PATH_MAX],out[PATH_MAX];
-    if (snprintf(narrow,sizeof narrow,"%s/build/%s",base,phase)>=(int)sizeof narrow || !realpath(narrow,root)) return FGO_INVALID;
-    fgo_status status=canonical(path,out,!directory,directory); if (status) return status;
-    if (!in_tree(out,root)) return FGO_INVALID;
-    status=no_link_below(out,path); if (status) return status;
+    narrow[0]=0;
+    fgo_status status=FGO_INVALID;
+    const char *operation="root";
+    int err=0;
+    int rooted=snprintf(narrow,sizeof narrow,"%s/build/%s",base,phase);
+    if (rooted<0 || rooted>=(int)sizeof narrow || !realpath(narrow,root)) goto refused;
+    operation="canonical"; status=canonical(path,out,!directory,directory); if (status) { err=errno; goto refused; }
+    operation="containment";
+    if (!in_tree(out,root)) { status=FGO_INVALID; goto refused; }
+    operation="no-link-below"; status=no_link_below(root,path); if (status) { err=errno; goto refused; }
     /* the wide copy for callers that keep one (the narrow path's bytes; Linux callers use the status only) */
     if (wide) { size_t i=0; for (;out[i] && i<4095;i++) wide[i]=(wchar_t)(unsigned char)out[i]; wide[i]=0; }
     return FGO_OK;
+refused:
+    fprintf(stderr,"portable.guest_create function=fgo_guest_host_output_path operation=%s status=%u native_error=%d phase=%s output_root=\"%s\" expected=\"%s\" actual=\"%s\"\n",
+            operation,status,status==FGO_IO_ERROR?err:0,phase,base,narrow,path?path:"(null)");
+    return status;
 }
 fgo_status fgo_guest_host_unmap(fgo_guest_host_image *image) {
     if (!image) return FGO_INVALID;
@@ -214,13 +274,42 @@ fgo_status fgo_guest_host_map(fgo_guest_host_image *image,const char *path,uint3
     }
     return FGO_OK;
 }
+#ifndef FGO_PS4
+#define HOST_STACK_SLOTS 64
+typedef struct { void *base; size_t bytes; } host_stack_entry;
+static pthread_mutex_t stack_table_lock=PTHREAD_MUTEX_INITIALIZER;
+static host_stack_entry stack_table[HOST_STACK_SLOTS];
+static void stack_table_record(void *base,size_t bytes) {
+    pthread_mutex_lock(&stack_table_lock);
+    for (size_t i=0;i<HOST_STACK_SLOTS;i++) {
+        if (!stack_table[i].base) { stack_table[i].base=base; stack_table[i].bytes=bytes; break; }
+    }
+    pthread_mutex_unlock(&stack_table_lock);
+}
+static size_t stack_table_take(void *base) {
+    size_t bytes=0;
+    pthread_mutex_lock(&stack_table_lock);
+    for (size_t i=0;i<HOST_STACK_SLOTS;i++) {
+        if (stack_table[i].base==base) {
+            bytes=stack_table[i].bytes;
+            stack_table[i].base=NULL; stack_table[i].bytes=0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&stack_table_lock);
+    return bytes;
+}
+#endif
 fgo_status fgo_guest_host_stack_allocate(unsigned char **memory,uint64_t bytes) {
     if (!memory || *memory || !bytes || bytes>SIZE_MAX) return FGO_INVALID;
     void *p=mmap(NULL,(size_t)bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE,-1,0);
     if (p==MAP_FAILED) return FGO_UNAVAILABLE;
+#ifndef FGO_PS4
+    stack_table_record(p,(size_t)bytes);
+#endif
     *memory=(unsigned char *)p; return FGO_OK;
 }
-/* the API does not pass the size back to the release: the mapping's extent is read from /proc/self/maps */
+/* fallback when a stack is not in the table (full table or PS4): read the mapping's extent */
 static uint64_t mapping_end(uint64_t start) {
 #ifdef FGO_PS4
     const size_t extent=fgo_ps4_vm_extent((uintptr_t)start); return extent ? start+extent : 0;
@@ -236,8 +325,22 @@ static uint64_t mapping_end(uint64_t start) {
 fgo_status fgo_guest_host_stack_release(unsigned char **memory) {
     if (!memory) return FGO_INVALID;
     if (*memory) {
-        uint64_t start=(uint64_t)(uintptr_t)*memory,end=mapping_end(start);
-        if (!end || munmap(*memory,(size_t)(end-start))) return FGO_IO_ERROR;
+        size_t bytes=0;
+#ifndef FGO_PS4
+        bytes=stack_table_take(*memory);
+        int tracked=bytes!=0;
+#endif
+        if (!bytes) {
+            uint64_t start=(uint64_t)(uintptr_t)*memory,end=mapping_end(start);
+            if (!end || end<=start) return FGO_IO_ERROR;
+            bytes=(size_t)(end-start);
+        }
+        if (munmap(*memory,bytes)) {
+#ifndef FGO_PS4
+            if (tracked) stack_table_record(*memory,bytes);
+#endif
+            return FGO_IO_ERROR;
+        }
     }
     *memory=NULL; return FGO_OK;
 }

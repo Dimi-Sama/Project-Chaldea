@@ -267,6 +267,62 @@ int main(int argc, char **argv) {
     { unsigned registered = 0, damaged = 0, i; for (i = 0; i < count; ++i) { registered += list[i].state == FGO_PROFILE_REGISTERED; damaged += list[i].state == FGO_PROFILE_DAMAGED; }
       CHECK(registered == 4 && damaged == 1); }
     fgo_profile_storage_close(sa); fgo_profile_storage_close(sb);
+
+    /* regression: chapter.local preserved across backup/restore/import; non-card changes trigger only_changed backup;
+       restoring an older backup without growth.local/quest.local removes stale newer blobs */
+    { char root2[FGO_PROFILE_PATH_BYTES], sid[FGO_PROFILE_ID_BYTES], sdir[FGO_PROFILE_PATH_BYTES], s2[FGO_PROFILE_ID_BYTES];
+      char b_base[FGO_PROFILE_BACKUP_BYTES], b_growth[FGO_PROFILE_BACKUP_BYTES], b_quest[FGO_PROFILE_BACKUP_BYTES], b_chap[FGO_PROFILE_BACKUP_BYTES], b_safe[FGO_PROFILE_BACKUP_BYTES];
+      fgo_profile_storage *sp = NULL; fgo_arcade_storage tp; fgo_master_card card_r;
+      static const uint8_t growth_a[] = { 1, 2, 3, 4 }, quest_a[] = { 5, 6, 7, 8 }, chapter_a[] = { 9, 10, 11, 12 };
+      uint8_t buf[64]; uint64_t got = 0;
+      snprintf(root2, sizeof root2, "%s/run-%lld-%d/profiles-reg", argv[1], (long long)time(NULL), (int)getpid());
+      CHECK(fgo_profile_create(root2, "Reg", UINT64_C(0x7777aaaabbbb), now, sid) == FGO_OK);
+      CHECK(fgo_profile_dir(root2, sid, sdir) == FGO_OK && fgo_profile_storage_open(sdir, &sp, &tp) == FGO_OK);
+      CHECK(register_master(&tp, 42, &card_r) == FGO_OK);
+      CHECK(fgo_profile_backup(root2, sid, "base", now, b_base) == FGO_OK && b_base[0]);
+      CHECK(fgo_profile_backup_changed(root2, sid, "auto", now + 1, b_safe) == FGO_OK && !b_safe[0]);
+
+      /* growth.local change triggers backup_changed */
+      CHECK(tp.write(tp.user, "growth.local", growth_a, sizeof growth_a) == FGO_OK);
+      CHECK(fgo_profile_backup_changed(root2, sid, "growth", now + 2, b_growth) == FGO_OK && b_growth[0]);
+      CHECK(fgo_profile_backup_changed(root2, sid, "auto", now + 3, b_safe) == FGO_OK && !b_safe[0]);
+
+      /* quest.local change triggers backup_changed */
+      CHECK(tp.write(tp.user, "quest.local", quest_a, sizeof quest_a) == FGO_OK);
+      CHECK(fgo_profile_backup_changed(root2, sid, "quest", now + 4, b_quest) == FGO_OK && b_quest[0]);
+      CHECK(fgo_profile_backup_changed(root2, sid, "auto", now + 5, b_safe) == FGO_OK && !b_safe[0]);
+
+      /* chapter.local change triggers backup_changed and survives restore */
+      CHECK(tp.write(tp.user, "chapter.local", chapter_a, sizeof chapter_a) == FGO_OK);
+      CHECK(fgo_profile_backup_changed(root2, sid, "chap", now + 6, b_chap) == FGO_OK && b_chap[0]);
+      CHECK(fgo_profile_backup_changed(root2, sid, "auto", now + 7, b_safe) == FGO_OK && !b_safe[0]);
+
+      /* restoring base backup without growth/quest/chapter removes those stale blobs */
+      CHECK(fgo_profile_restore(root2, sid, b_base, now + 8, b_safe) == FGO_OK && b_safe[0]);
+      CHECK(tp.read(tp.user, "growth.local", buf, sizeof buf, &got) == FGO_UNAVAILABLE);
+      CHECK(tp.read(tp.user, "quest.local", buf, sizeof buf, &got) == FGO_UNAVAILABLE);
+      CHECK(tp.read(tp.user, "chapter.local", buf, sizeof buf, &got) == FGO_UNAVAILABLE);
+
+      /* restoring chap backup brings growth/quest/chapter back */
+      CHECK(fgo_profile_restore(root2, sid, b_chap, now + 9, b_safe) == FGO_OK && b_safe[0]);
+      CHECK(tp.read(tp.user, "growth.local", buf, sizeof buf, &got) == FGO_OK && got == sizeof growth_a && !memcmp(buf, growth_a, sizeof growth_a));
+      CHECK(tp.read(tp.user, "quest.local", buf, sizeof buf, &got) == FGO_OK && got == sizeof quest_a && !memcmp(buf, quest_a, sizeof quest_a));
+      CHECK(tp.read(tp.user, "chapter.local", buf, sizeof buf, &got) == FGO_OK && got == sizeof chapter_a && !memcmp(buf, chapter_a, sizeof chapter_a));
+      fgo_profile_storage_close(sp); sp = NULL;
+
+      /* import preserves chapter.local */
+      { static session dev2; fgo_arcade_durable_storage *owner2 = NULL; fgo_arcade_storage ts2; fgo_master_card card_i; char state2[FGO_PROFILE_PATH_BYTES];
+        snprintf(state2, sizeof state2, "%.*s/session-reg/state", (int)(strlen(root2) - strlen("/profiles-reg")), root2);
+        strcpy(dev2.base, state2);
+        { fgo_arcade_durable_desc sd2 = { FGO_ARCADE_DURABLE_VERSION, 1, "cabinet", 0, { FGO_ARCADE_DURABLE_VERSION, &dev2, session_read, session_replace } };
+          CHECK(fgo_arcade_durable_create(&sd2, &owner2, &ts2) == FGO_OK); }
+        CHECK(register_master(&ts2, 99, &card_i) == FGO_OK);
+        CHECK(ts2.write(ts2.user, "chapter.local", chapter_a, sizeof chapter_a) == FGO_OK);
+        CHECK(fgo_profile_import(root2, state2, "ImpChap", UINT64_C(0x8888aaaabbbb), now + 10, s2) == FGO_OK);
+        CHECK(fgo_profile_dir(root2, s2, sdir) == FGO_OK && fgo_profile_storage_open(sdir, &sp, &tp) == FGO_OK);
+        CHECK(tp.read(tp.user, "chapter.local", buf, sizeof buf, &got) == FGO_OK && got == sizeof chapter_a && !memcmp(buf, chapter_a, sizeof chapter_a));
+        fgo_profile_storage_close(sp);
+        fgo_arcade_durable_destroy(owner2); } }
     printf("profile_store checks passed: %u (scratch %s)\n", checks, root);
     return 0;
 }

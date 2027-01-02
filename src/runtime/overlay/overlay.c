@@ -65,7 +65,7 @@ struct fgo_overlay {
     int menu_key, fps_key; /* 0 = off (bound by the game) */
     uint32_t start_bound, back_bound, lt_bound;
     /* menu */
-    int open, tab, row, button; item items[MAX_ITEMS]; int item_count; uint32_t last_overlay_mode;
+    int open, tab, row, menu_scroll, button; item items[MAX_ITEMS]; int item_count; uint32_t last_overlay_mode;
     uint32_t up_values[5]; const char *up_names[5]; /* the Upscaling row's choices on this device (build_page) */
     char mode_text[7][64]; const char *mode_names[7]; /* the Output resolution row's names, against this display (build_page) */
     char status[200]; uint64_t status_until, now;
@@ -143,6 +143,7 @@ static void range(fgo_overlay *o, const char *label, size_t off, uint32_t lo, ui
     item *it = add(o, IT_RANGE, label, off); if (it) { it->lo = lo; it->hi = hi; it->step = step; it->unit = unit; }
 }
 static void info(fgo_overlay *o, const char *label, const char *text) { item *it = add(o, IT_INFO, label, 0); if (it) snprintf(it->info, sizeof it->info, "%s", text); }
+static void follow_row(fgo_overlay *o);
 static void build_page(fgo_overlay *o) {
     o->item_count = 0;
     switch (o->tab) {
@@ -233,15 +234,16 @@ static void build_page(fgo_overlay *o) {
         break; }
     }
     if (o->row > o->item_count) o->row = o->item_count;
+    follow_row(o);
 }
 static int selectable(const fgo_overlay *o, int row) { return row == o->item_count || (row >= 0 && row < o->item_count && o->items[row].kind != IT_INFO); }
 static void move_row(fgo_overlay *o, int dir) {
     int r = o->row;
     for (int n = 0; n <= o->item_count; ++n) { r = (r + dir + o->item_count + 1) % (o->item_count + 1); if (selectable(o, r)) break; }
     if (r != o->row) ui(o, FGO_UI_EVENT_MOVE);
-    o->row = r; o->menu_dirty = 1;
+    o->row = r; follow_row(o); o->menu_dirty = 1;
 }
-static void first_row(fgo_overlay *o) { o->row = 0; while (o->row < o->item_count && !selectable(o, o->row)) ++o->row; o->menu_dirty = 1; }
+static void first_row(fgo_overlay *o) { o->row = 0; while (o->row < o->item_count && !selectable(o, o->row)) ++o->row; follow_row(o); o->menu_dirty = 1; }
 static int choice_index(const item *it, const fgo_settings *s) {
     if (it->kind == IT_TEXT_CHOICE) { const char *v = (const char *)s + it->offset;
         for (uint32_t i = 0; i < it->count; ++i) if (!strcmp(v, it->texts[i]) || (!*v && it->texts == t_lang && !strcmp(it->texts[i], "ja"))) return (int)i;
@@ -409,11 +411,11 @@ static void activate(fgo_overlay *o) {
 }
 static void set_tab(fgo_overlay *o, int tab) {
     const int t = (tab + TAB_COUNT) % TAB_COUNT; if (t != o->tab) ui(o, FGO_UI_EVENT_MOVE);
-    o->tab = t; o->quit_armed = o->return_armed = 0; build_page(o); first_row(o); o->menu_dirty = 1; }
+    o->tab = t; o->quit_armed = o->return_armed = 0; o->menu_scroll = 0; build_page(o); first_row(o); o->menu_dirty = 1; }
 static void open_menu(fgo_overlay *o) {
     if (o->open) return;
     ui(o, FGO_UI_EVENT_OPEN);
-    o->open = 1; o->quit_armed = 0; o->return_armed = 0; o->edit = o->saved; o->button = BTN_APPLY; build_page(o); first_row(o); o->menu_dirty = 1; ++o->counters.menu_opens;
+    o->open = 1; o->quit_armed = 0; o->return_armed = 0; o->edit = o->saved; o->button = BTN_APPLY; o->menu_scroll = 0; build_page(o); first_row(o); o->menu_dirty = 1; ++o->counters.menu_opens;
     if (o->touch_down && o->desc.host.touch) { fgo_pointer_event e = {FGO_POINTER_UP, (uint16_t)(o->tx * 65535.0f), (uint16_t)(o->ty * 65535.0f)}; o->desc.host.touch(o->desc.host.user, &e); }
     o->touch_down = 0; o->toggle_mode = 0;
     if (o->desc.host.release_game_input) o->desc.host.release_game_input(o->desc.host.user);
@@ -498,6 +500,22 @@ static layout menu_layout(const fgo_overlay *o) {
     L.btn_w = (int32_t)(150 * k);
     return L;
 }
+static int visible_rows(const fgo_overlay *o, const layout *L) {
+    if (L->row_h <= 0) return 1;
+    const int vis = (L->btn_y - (int32_t)(8 * o->k) - L->rows_y) / L->row_h;
+    return vis > 1 ? vis : 1;
+}
+static void follow_row(fgo_overlay *o) {
+    if (!o->view_w || !o->view_h || o->k <= 0.0f) { o->menu_scroll = 0; return; }
+    const layout L = menu_layout(o);
+    const int vis = visible_rows(o, &L);
+    if (o->item_count <= vis) { o->menu_scroll = 0; return; }
+    if (o->row < o->item_count) {
+        if (o->row < o->menu_scroll) o->menu_scroll = o->row;
+        else if (o->row >= o->menu_scroll + vis) o->menu_scroll = o->row + 1 - vis;
+    }
+    if (o->menu_scroll > o->item_count - vis) o->menu_scroll = o->item_count - vis;
+}
 int fgo_overlay_pointer(fgo_overlay *o, const fgo_pointer_event *e) {
     if (!o || !e) return 0;
     if (!o->open) {
@@ -515,11 +533,15 @@ int fgo_overlay_pointer(fgo_overlay *o, const fgo_pointer_event *e) {
             if (px >= bx && px < bx + L.btn_w) { o->row = o->item_count; o->button = b; press_button(o, b); return 1; } }
         return 1;
     }
-    const int row = py >= L.rows_y ? (py - L.rows_y) / L.row_h : -1;
-    if (row >= 0 && row < o->item_count && selectable(o, row)) {
-        o->row = row; o->menu_dirty = 1;
-        /* value column: the left third steps back, the rest forward; the label steps forward */
-        change(o, px >= L.value_x && px < L.value_x + L.value_w / 3 ? -1 : 1);
+    if (py >= L.rows_y && L.row_h > 0) {
+        const int slot = (py - L.rows_y) / L.row_h;
+        const int vis = visible_rows(o, &L);
+        const int row = o->menu_scroll + slot;
+        if (slot < vis && row < o->item_count && selectable(o, row)) {
+            o->row = row; o->menu_dirty = 1;
+            /* value column: the left third steps back, the rest forward; the label steps forward */
+            change(o, px >= L.value_x && px < L.value_x + L.value_w / 3 ? -1 : 1);
+        }
     }
     return 1;
 }
@@ -616,6 +638,7 @@ static int grow(uint32_t **px, uint32_t *cap, uint32_t n) {
 static void draw_menu(fgo_overlay *o) {
     const layout L = menu_layout(o); const float k = o->k;
     if (L.w <= 0 || L.h <= 0 || !grow(&o->menu_px, &o->menu_cap, (uint32_t)(L.w * L.h))) return;
+    follow_row(o);
     o->menu_w = (uint32_t)L.w; o->menu_h = (uint32_t)L.h; o->menu_x = L.x; o->menu_y = L.y;
     fgo_ui_canvas c = {o->menu_px, L.w, L.h, L.w};
     fgo_ui_clear(&c, 0);
@@ -635,8 +658,10 @@ static void draw_menu(fgo_overlay *o) {
     }
     /* rows */
     char value[128];
-    for (int i = 0; i < o->item_count; ++i) {
-        const item *it = &o->items[i]; const int32_t y = L.rows_y + i * L.row_h;
+    const int vis = visible_rows(o, &L);
+    const int end = o->menu_scroll + vis < o->item_count ? o->menu_scroll + vis : o->item_count;
+    for (int i = o->menu_scroll; i < end; ++i) {
+        const item *it = &o->items[i]; const int32_t y = L.rows_y + (i - o->menu_scroll) * L.row_h;
         if (y + L.row_h > L.btn_y - (int32_t)(8 * k)) break;
         const int sel = i == o->row;
         if (sel) fgo_ui_fill_round(&c, L.pad - (int32_t)(6 * k), y, L.w - 2 * L.pad + (int32_t)(12 * k), L.row_h, 6 * k, col(70, 90, 160, 170));
@@ -766,7 +791,7 @@ void fgo_overlay_present(fgo_overlay *o, const fgo_overlay_stats *s, const fgo_o
         o->view_w = vw; o->view_h = vh; o->menu_dirty = 1; o->stat_key[0] = 0; o->cursor_state = -1; o->toast_dirty = 1;
     }
     const float k = fmaxf(0.6f, (float)vh / 720.0f) * (float)o->edit.ui_scale_pct / 100.0f;
-    if (k != o->k || !o->font.masks) { o->k = k; fgo_ui_font_scale(&o->font, k); o->menu_dirty = 1; o->stat_key[0] = 0; o->cursor_state = -1; o->toast_dirty = 1; }
+    if (k != o->k || !o->font.masks) { o->k = k; fgo_ui_font_scale(&o->font, k); follow_row(o); o->menu_dirty = 1; o->stat_key[0] = 0; o->cursor_state = -1; o->toast_dirty = 1; }
     /* rates every half second; counter text at most twice a second */
     if (!o->rate_t) { o->rate_t = s->now_ns; o->rate_sim = s->sim_passes; o->rate_render = s->render_passes; o->rate_shown = t ? t->presents : 0; }
     else if (s->now_ns - o->rate_t >= 500000000ull) {
